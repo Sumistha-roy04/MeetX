@@ -95,9 +95,7 @@ export default function MeetingRoom({
     setRoomState('active');
     notify(`Joined meeting room: ${meetingCode}`, 'success');
 
-    // Connect socket
-    const backendHost = window.location.hostname;
-    const socket = io(`http://${backendHost}:5000`);
+    const socket = io('https://meetx-backend-k5px.onrender.com');
     socketRef.current = socket;
 
     socket.emit('join-room', {

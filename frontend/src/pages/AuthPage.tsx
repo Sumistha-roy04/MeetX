@@ -129,7 +129,7 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
     setLoading(true);
 
     try {
-      const res = await fetch('http://localhost:5000/api/auth/send-otp', {
+      const res = await fetch('https://meetx-backend-k5px.onrender.com/api/auth/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email })
@@ -162,7 +162,7 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
     setLoading(true);
 
     try {
-      const res = await fetch('http://localhost:5000/api/auth/register-otp', {
+      const res = await fetch('https://meetx-backend-k5px.onrender.com/api/auth/register-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, email, password, otp: otpCode })
@@ -204,7 +204,7 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await fetch('http://localhost:5000/api/auth/login', {
+      const res = await fetch('https://meetx-backend-k5px.onrender.com/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password })
