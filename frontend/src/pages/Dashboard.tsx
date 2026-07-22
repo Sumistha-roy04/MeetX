@@ -328,8 +328,22 @@ export default function Dashboard({ navigateTo, notify, user, theme }: Dashboard
                       </a>
                       <button
                         onClick={() => {
-                          navigator.clipboard.writeText(meetingLink);
-                          notify('Link copied to clipboard!', 'success');
+                          const htmlText = `<a href="${meetingLink}">${meetingLink}</a>`;
+                          try {
+                            const clipboardItem = new ClipboardItem({
+                              "text/plain": new Blob([meetingLink], { type: "text/plain" }),
+                              "text/html": new Blob([htmlText], { type: "text/html" })
+                            });
+                            navigator.clipboard.write([clipboardItem]).then(() => {
+                              notify('Clickable link copied!', 'success');
+                            }).catch(() => {
+                              navigator.clipboard.writeText(meetingLink);
+                              notify('Link copied to clipboard!', 'success');
+                            });
+                          } catch (e) {
+                            navigator.clipboard.writeText(meetingLink);
+                            notify('Link copied to clipboard!', 'success');
+                          }
                         }}
                         className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1.5 text-xs font-semibold transition-all shrink-0"
                       >
