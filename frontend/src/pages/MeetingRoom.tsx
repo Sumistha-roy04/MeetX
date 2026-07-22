@@ -25,6 +25,9 @@ function RemoteVideo({ stream, className }: { stream: MediaStream; className?: s
   const setVideoRef = (el: HTMLVideoElement | null) => {
     if (el && stream) {
       el.srcObject = stream;
+      el.play().catch(err => {
+        console.warn("Autoplay failed, user gesture required or track loading:", err);
+      });
     }
   };
 
@@ -166,13 +169,17 @@ export default function MeetingRoom({
       setPeers(prev => {
         const existingPeer = prev.find(p => p.socketId === peerSocketId);
 
-        let remoteStream = existingPeer?.stream || new MediaStream();
-        if (!remoteStream.getTracks().some(track => track.id === event.track.id)) {
-          remoteStream.addTrack(event.track);
+        // Create a brand new MediaStream instance to force React reference detection
+        const existingTracks = existingPeer?.stream ? existingPeer.stream.getTracks() : [];
+        const hasTrack = existingTracks.some(t => t.id === event.track.id);
+        
+        const newStream = new MediaStream(existingTracks);
+        if (!hasTrack) {
+          newStream.addTrack(event.track);
         }
 
         if (existingPeer) {
-          return prev.map(p => p.socketId === peerSocketId ? { ...p, stream: remoteStream } : p);
+          return prev.map(p => p.socketId === peerSocketId ? { ...p, stream: newStream } : p);
         }
 
         return [
@@ -182,7 +189,7 @@ export default function MeetingRoom({
             userId: '',
             userName,
             handRaised: false,
-            stream: remoteStream
+            stream: newStream
           }
         ];
       });
