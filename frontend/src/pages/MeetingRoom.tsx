@@ -919,7 +919,7 @@ export default function MeetingRoom({
 
             {/* Floating Emoji Selector Bar */}
             {showEmojiPicker && (
-              <div className={`absolute bottom-24 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 p-2.5 rounded-2xl border shadow-2xl backdrop-blur-md ${
+              <div className={`absolute bottom-28 md:bottom-24 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 sm:gap-2 p-2 sm:p-2.5 rounded-2xl border shadow-2xl backdrop-blur-md overflow-x-auto max-w-[92vw] sm:max-w-none ${
                 theme === 'dark' ? 'bg-slate-900/95 border-white/10' : 'bg-white/95 border-slate-200 shadow-xl'
               }`}>
                 {['💖', '👍', '🎉', '👏', '😂', '😮', '😢', '🤔', '👎'].map(emoji => (
