@@ -151,6 +151,53 @@ app.post('/api/auth/send-otp', async (req, res) => {
   };
 
   try {
+    // 1. HTTP-based Email APIs (Works perfectly on Render free tier since standard SMTP ports are blocked)
+    if (process.env.RESEND_API_KEY) {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${process.env.RESEND_API_KEY}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          from: 'MeetX Team <onboarding@resend.dev>',
+          to: email,
+          subject: 'MeetX Email Verification OTP Code',
+          html: mailOptions.html
+        })
+      });
+      const resData = await response.json();
+      if (response.ok) {
+        console.log(`[Mail API] OTP sent successfully via Resend API to ${email}`);
+        return res.json({ message: 'OTP sent successfully to your email!', otp });
+      } else {
+        console.error('[Mail API] Resend API error:', resData);
+      }
+    } else if (process.env.BREVO_API_KEY) {
+      const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'accept': 'application/json',
+          'api-key': process.env.BREVO_API_KEY,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          sender: { name: 'MeetX Team', email: 'noreply@meetx.com' },
+          to: [{ email: email }],
+          subject: 'MeetX Email Verification OTP Code',
+          htmlContent: mailOptions.html
+        })
+      });
+      const resData = await response.json();
+      if (response.ok) {
+        console.log(`[Mail API] OTP sent successfully via Brevo API to ${email}`);
+        return res.json({ message: 'OTP sent successfully to your email!', otp });
+      } else {
+        console.error('[Mail API] Brevo API error:', resData);
+      }
+    }
+
+    // 2. SMTP Transport fallback
     if (mailTransporter) {
       const info = await mailTransporter.sendMail(mailOptions);
       console.log(`[Mail Server] OTP email sent successfully to ${email}`);
@@ -164,7 +211,7 @@ app.post('/api/auth/send-otp', async (req, res) => {
     }
   } catch (err) {
     console.error(`[Mail Server] Error sending email to ${email}`, err);
-    res.json({ message: 'OTP generated (SMTP send failure)', error: err.message, otp });
+    res.json({ message: 'OTP generated (SMTP/API send failure)', error: err.message, otp });
   }
 });
 
