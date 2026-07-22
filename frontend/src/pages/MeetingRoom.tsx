@@ -83,6 +83,13 @@ export default function MeetingRoom({
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [reactions, setReactions] = useState<{ id: string; userName: string; reaction: string; style: React.CSSProperties }[]>([]);
 
+  const [showTestModal, setShowTestModal] = useState(false);
+  const [micVolume, setMicVolume] = useState(0);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const microphoneRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const volumeIntervalRef = useRef<number | null>(null);
+
   const setLocalVideoRef = (el: HTMLVideoElement | null) => {
     localVideoRef.current = el;
     if (el && localStreamRef.current) {
@@ -603,6 +610,87 @@ export default function MeetingRoom({
     triggerLocalReaction(myName, emoji);
   };
 
+  const startVolumeAnalysis = () => {
+    if (!localStreamRef.current) return;
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const audioContext = new AudioCtx();
+      const analyser = audioContext.createAnalyser();
+      analyser.fftSize = 256;
+      
+      const microphone = audioContext.createMediaStreamSource(localStreamRef.current);
+      microphone.connect(analyser);
+      
+      const bufferLength = analyser.frequencyBinCount;
+      const dataArray = new Uint8Array(bufferLength);
+      
+      audioContextRef.current = audioContext;
+      analyserRef.current = analyser;
+      microphoneRef.current = microphone;
+
+      const updateVolume = () => {
+        analyser.getByteFrequencyData(dataArray);
+        let sum = 0;
+        for (let i = 0; i < bufferLength; i++) {
+          sum += dataArray[i];
+        }
+        const average = sum / bufferLength;
+        setMicVolume(Math.min(100, Math.round((average / 128) * 100)));
+        volumeIntervalRef.current = requestAnimationFrame(updateVolume);
+      };
+      updateVolume();
+    } catch (err) {
+      console.warn("Failed to initialize audio analyser:", err);
+    }
+  };
+
+  const stopVolumeAnalysis = () => {
+    if (volumeIntervalRef.current) {
+      cancelAnimationFrame(volumeIntervalRef.current);
+      volumeIntervalRef.current = null;
+    }
+    if (microphoneRef.current) {
+      microphoneRef.current.disconnect();
+      microphoneRef.current = null;
+    }
+    if (audioContextRef.current) {
+      audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
+    }
+    setMicVolume(0);
+  };
+
+  const playTestSound = () => {
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const ctx = new AudioCtx();
+      
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const gain = ctx.createGain();
+      
+      osc1.connect(gain);
+      osc2.connect(gain);
+      gain.connect(ctx.destination);
+      
+      osc1.frequency.setValueAtTime(440, ctx.currentTime);
+      osc2.frequency.setValueAtTime(554.37, ctx.currentTime);
+      
+      gain.gain.setValueAtTime(0, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(0.3, ctx.currentTime + 0.1);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.8);
+      
+      osc1.start(ctx.currentTime);
+      osc2.start(ctx.currentTime);
+      osc1.stop(ctx.currentTime + 0.8);
+      osc2.stop(ctx.currentTime + 0.8);
+      
+      notify('Test sound played successfully!', 'success');
+    } catch (e) {
+      notify('Sound play error', 'warn');
+    }
+  };
+
   const renderParticipantVideo = (id: string, name: string, isLocal: boolean, stream: MediaStream | null, isCamOn: boolean, isMicOn: boolean, isHandRaised: boolean) => {
     const isPinned = pinnedId === id;
     return (
@@ -786,6 +874,21 @@ export default function MeetingRoom({
                   <p className={`text-xs ${theme === 'dark' ? 'text-slate-400' : 'text-slate-500'}`}>Meeting code: <span className="font-semibold text-purple-600 dark:text-purple-400">{meetingCode}</span></p>
                 </div>
 
+                {/* Number of participants present count box */}
+                <div className={`p-3.5 rounded-2xl border flex items-center gap-2.5 ${
+                  theme === 'dark' ? 'bg-slate-950/60 border-white/5' : 'bg-slate-50 border-slate-200/80 shadow-sm'
+                }`}>
+                  <Users className="w-5 h-5 text-blue-500" />
+                  <div className="text-left">
+                    <p className={`text-xs font-bold ${theme === 'dark' ? 'text-white' : 'text-slate-800'}`}>
+                      {peers.length === 0 ? 'No one else is here' : `${peers.length} other participant(s) in this room`}
+                    </p>
+                    <p className="text-[10px] text-slate-500">
+                      {peers.length === 0 ? 'You are the first to join' : peers.map(p => p.userName).join(', ')}
+                    </p>
+                  </div>
+                </div>
+
                 {/* Display Name Input for Guests */}
                 {!user && (
                   <div className="space-y-2">
@@ -829,8 +932,14 @@ export default function MeetingRoom({
                     <CheckCircle className="w-4 h-4 text-emerald-500" />
                     <span className={`text-xs font-semibold ${theme === 'dark' ? 'text-slate-400' : 'text-slate-600'}`}>Devices working properly</span>
                   </div>
-                  <button onClick={() => notify('Testing mic audio loop...', 'success')} className={`text-[10px] font-bold hover:underline ${theme === 'dark' ? 'text-purple-400' : 'text-purple-650'}`}>
-                    Check audio
+                  <button
+                    onClick={() => {
+                      setShowTestModal(true);
+                      startVolumeAnalysis();
+                    }}
+                    className={`text-[10px] font-bold hover:underline ${theme === 'dark' ? 'text-purple-400' : 'text-purple-650'}`}
+                  >
+                    Check audio & video
                   </button>
                 </div>
               </div>
@@ -1177,6 +1286,93 @@ export default function MeetingRoom({
           <div className="pt-4 flex items-center justify-center gap-2 text-[10px] font-bold text-slate-500 uppercase tracking-widest">
             <ShieldCheck className="w-4 h-4 text-indigo-400" />
             <span>Secure end-to-end communication</span>
+          </div>
+        </div>
+      )}
+
+      {/* ---------------- AUDIO & VIDEO DIAGNOSTICS TEST MODAL ---------------- */}
+      {showTestModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn">
+          <div className={`p-6 rounded-3xl border w-full max-w-md text-left space-y-6 shadow-2xl ${
+            theme === 'dark' ? 'bg-slate-900 border-white/10 text-white' : 'bg-white border-slate-200 text-slate-800'
+          }`}>
+            <div className="flex justify-between items-center">
+              <h3 className="text-lg font-bold">Audio & Video Test</h3>
+              <button
+                onClick={() => {
+                  stopVolumeAnalysis();
+                  setShowTestModal(false);
+                }}
+                className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white"
+              >
+                <span className="text-xl font-bold">&times;</span>
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-400">
+              Verify your devices are working correctly before joining the conversation.
+            </p>
+
+            {/* Video Feed Check */}
+            <div className="relative aspect-video rounded-2xl overflow-hidden bg-slate-950 border border-white/5">
+              {camOn && localStreamRef.current ? (
+                <video
+                  ref={(el) => {
+                    if (el && localStreamRef.current) el.srcObject = localStreamRef.current;
+                  }}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="absolute inset-0 w-full h-full object-cover scale-x-[-1]"
+                />
+              ) : (
+                <div className="absolute inset-0 flex items-center justify-center text-xs text-slate-500 font-semibold">
+                  Camera is turned off
+                </div>
+              )}
+            </div>
+
+            {/* Audio Microphone Volume Indicator */}
+            <div className="space-y-2">
+              <div className="flex justify-between text-xs font-bold">
+                <span>Microphone Volume Level</span>
+                <span className="text-purple-400">{micVolume}%</span>
+              </div>
+              <div className="w-full h-3 rounded-full bg-slate-950 border border-white/5 overflow-hidden">
+                <div
+                  style={{ width: `${micVolume}%` }}
+                  className="h-full bg-gradient-to-r from-blue-500 to-purple-600 transition-all duration-75"
+                />
+              </div>
+              <p className="text-[10px] text-slate-500">Speak into your microphone to verify the volume meter jumps.</p>
+            </div>
+
+            {/* Speaker Sound Check */}
+            <div className="space-y-2 pt-2 border-t border-white/5">
+              <div className="flex justify-between items-center">
+                <div>
+                  <h4 className="text-xs font-bold">Speaker Sound Check</h4>
+                  <p className="text-[10px] text-slate-500">Play a test sound to verify your speakers work.</p>
+                </div>
+                <button
+                  onClick={playTestSound}
+                  className="bg-purple-600 hover:bg-purple-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>Play Sound</span>
+                </button>
+              </div>
+            </div>
+
+            <button
+              onClick={() => {
+                stopVolumeAnalysis();
+                setShowTestModal(false);
+              }}
+              className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl transition-all"
+            >
+              Done
+            </button>
           </div>
         </div>
       )}
