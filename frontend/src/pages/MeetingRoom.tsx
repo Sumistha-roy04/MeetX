@@ -4,7 +4,7 @@ import { Socket, io } from 'socket.io-client';
 import {
   Mic, MicOff, Video as VideoIcon, VideoOff, PhoneOff, MessageSquare,
   Edit, HelpCircle, Monitor, Users, Smile, Hand, Play, RotateCcw, Home, MessageSquareQuote, CheckCircle, ShieldCheck, ArrowLeft,
-  Pin, PinOff
+  Pin, PinOff, Clipboard
 } from 'lucide-react';
 import ChatPanel from '../components/ChatPanel';
 import Whiteboard from '../components/Whiteboard';
@@ -1063,10 +1063,57 @@ export default function MeetingRoom({
               theme === 'dark' ? 'bg-slate-900/80 border-white/5 text-white' : 'bg-white border-slate-200 text-slate-800 shadow-lg'
             }`}>
               {/* Left room details */}
-              <div className={`hidden md:flex text-xs font-semibold items-center gap-2 ${theme === 'dark' ? 'text-slate-400' : 'text-slate-500'}`}>
+              <div className={`hidden md:flex text-xs font-semibold items-center gap-2.5 ${theme === 'dark' ? 'text-slate-400' : 'text-slate-500'}`}>
                 <span>{new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                 <span className={theme === 'dark' ? 'text-slate-700' : 'text-slate-300'}>|</span>
-                <span>{meetingCode}</span>
+                <span className="font-bold tracking-wider">{meetingCode}</span>
+                <button
+                  onClick={() => {
+                    const meetingLink = window.location.origin.includes('localhost')
+                      ? `${window.location.origin}/?room=${meetingCode}`
+                      : `https://meet.pi2.in/meetx/?room=${meetingCode}`;
+                    
+                    const htmlText = `<a href="${meetingLink}">${meetingLink}</a>`;
+                    let copied = false;
+                    try {
+                      if (navigator.clipboard && window.ClipboardItem) {
+                        const clipboardItem = new ClipboardItem({
+                          "text/plain": new Blob([meetingLink], { type: "text/plain" }),
+                          "text/html": new Blob([htmlText], { type: "text/html" })
+                        });
+                        navigator.clipboard.write([clipboardItem]).then(() => {
+                          notify('Meeting link copied!', 'success');
+                        }).catch(() => {
+                          navigator.clipboard.writeText(meetingLink).then(() => notify('Link copied!', 'success'));
+                        });
+                        copied = true;
+                      }
+                    } catch (e) {}
+
+                    if (!copied) {
+                      try {
+                        const textArea = document.createElement("textarea");
+                        textArea.value = meetingLink;
+                        textArea.style.position = "fixed";
+                        textArea.style.opacity = "0";
+                        document.body.appendChild(textArea);
+                        textArea.focus();
+                        textArea.select();
+                        const success = document.execCommand('copy');
+                        document.body.removeChild(textArea);
+                        if (success) {
+                          notify('Meeting link copied!', 'success');
+                        }
+                      } catch (err) {
+                        notify('Copy failed', 'warn');
+                      }
+                    }
+                  }}
+                  className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 hover:text-white transition-all flex items-center justify-center"
+                  title="Copy meeting link to share"
+                >
+                  <Clipboard className="w-3.5 h-3.5" />
+                </button>
               </div>
 
               {/* Utility / Feature row (Visible on mobile above the call controls, desktop wraps inline) */}
