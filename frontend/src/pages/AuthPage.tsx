@@ -283,6 +283,49 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
               </button>
             </div>
           </form>
+        ) : showOtp ? (
+          /* OTP Verification Form */
+          <form className="mt-8 space-y-4" onSubmit={handleVerifyRegister}>
+            <p className={`text-xs text-center font-medium leading-relaxed ${theme === 'dark' ? 'text-slate-400' : 'text-slate-500'}`}>
+              We generated a One-Time Verification code for <span className={`${theme === 'dark' ? 'text-white' : 'text-slate-900'} font-bold`}>{email}</span>. Please enter the 6-digit code below to create your password and register.
+            </p>
+            {sentOtp && (
+              <div className={`p-3 border rounded-xl text-center ${
+                theme === 'dark' ? 'bg-purple-500/10 border-purple-500/30' : 'bg-purple-50 border-purple-100'
+              }`}>
+                <span className="text-[10px] uppercase font-extrabold tracking-wider text-purple-600 block mb-1">Verification OTP Code</span>
+                <span className={`text-lg font-black tracking-widest ${theme === 'dark' ? 'text-white' : 'text-slate-800'}`}>{sentOtp}</span>
+              </div>
+            )}
+            <div className="relative">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+                <Lock className="h-5 w-5" />
+              </div>
+              <input
+                type="text"
+                required
+                maxLength={6}
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value)}
+                placeholder="6-Digit OTP Code"
+                className={`block w-full pl-10 pr-3 py-3 rounded-xl border transition-all text-center tracking-widest text-lg font-bold outline-none focus:ring-2 focus:ring-purple-500/50 ${
+                  theme === 'dark'
+                    ? 'bg-slate-950/60 border-slate-800 placeholder-slate-500 text-white'
+                    : 'bg-slate-50 border-slate-200 placeholder-slate-400 text-slate-900'
+                }`}
+              />
+            </div>
+
+            <div>
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full flex justify-center py-3 px-4 text-sm font-bold rounded-xl text-white bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500 transition-all"
+              >
+                {loading ? 'Verifying OTP...' : 'Verify & Create Account'}
+              </button>
+            </div>
+          </form>
         ) : (
           /* SignUp / Registration Form */
           <form className="mt-8 space-y-4" onSubmit={handleRegister}>
