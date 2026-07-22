@@ -156,19 +156,29 @@ export default function MeetingRoom({
     };
 
     pc.ontrack = (event) => {
-      setPeers(prev => prev.map(p => {
-        if (p.socketId === peerSocketId) {
-          // Get the existing stream or create a new one
-          let remoteStream = p.stream;
-          if (!remoteStream) {
-            remoteStream = new MediaStream();
-          }
-          // Add the incoming track (audio or video) to the stream
+      setPeers(prev => {
+        const existingPeer = prev.find(p => p.socketId === peerSocketId);
+
+        let remoteStream = existingPeer?.stream || new MediaStream();
+        if (!remoteStream.getTracks().some(track => track.id === event.track.id)) {
           remoteStream.addTrack(event.track);
-          return { ...p, stream: remoteStream };
         }
-        return p;
-      }));
+
+        if (existingPeer) {
+          return prev.map(p => p.socketId === peerSocketId ? { ...p, stream: remoteStream } : p);
+        }
+
+        return [
+          ...prev,
+          {
+            socketId: peerSocketId,
+            userId: '',
+            userName,
+            handRaised: false,
+            stream: remoteStream
+          }
+        ];
+      });
     };
 
     if (isInitiator) {
