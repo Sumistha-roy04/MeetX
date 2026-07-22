@@ -20,19 +20,37 @@ let mailTransporter;
 
 const initMail = async () => {
   if (process.env.SMTP_USER && process.env.SMTP_PASS) {
-    mailTransporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST || 'smtp.gmail.com',
-      port: parseInt(process.env.SMTP_PORT) || 587,
-      secure: false,
+    const isGmail = (process.env.SMTP_HOST || 'smtp.gmail.com').includes('gmail');
+    const cleanPass = process.env.SMTP_PASS.replace(/\s+/g, '');
+    const transporterConfig = isGmail ? {
+      service: 'gmail',
       auth: {
         user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS
+        pass: cleanPass
+      }
+    } : {
+      host: process.env.SMTP_HOST,
+      port: parseInt(process.env.SMTP_PORT) || 587,
+      secure: parseInt(process.env.SMTP_PORT) === 465,
+      auth: {
+        user: process.env.SMTP_USER,
+        pass: cleanPass
       },
       tls: {
         rejectUnauthorized: false
       }
+    };
+
+    mailTransporter = nodemailer.createTransport(transporterConfig);
+    
+    mailTransporter.verify((error) => {
+      if (error) {
+        console.error(`[Mail Server] SMTP verification failed for ${process.env.SMTP_USER}:`, error);
+      } else {
+        console.log(`[Mail Server] SMTP connection verified successfully for ${process.env.SMTP_USER}!`);
+      }
     });
-    console.log(`[Mail Server] Configured real SMTP mail server for: ${process.env.SMTP_USER}`);
+    console.log(`[Mail Server] Configured SMTP mail server for: ${process.env.SMTP_USER}`);
   } else {
     try {
       const testAccount = await nodemailer.createTestAccount();
