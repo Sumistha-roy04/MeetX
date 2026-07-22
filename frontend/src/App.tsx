@@ -44,9 +44,16 @@ export default function App() {
   };
 
   useEffect(() => {
-    // Parse room URL parameter to automatically join a meeting (e.g. ?room=abc-defg-hij)
+    // Parse room URL parameter or pathname to automatically join a meeting (e.g. ?room=abc or /room/abc)
     const urlParams = new URLSearchParams(window.location.search);
-    const roomParam = urlParams.get('room');
+    let roomParam = urlParams.get('room');
+
+    const pathParts = window.location.pathname.split('/');
+    const roomIndex = pathParts.indexOf('room');
+    if (roomIndex !== -1 && pathParts[roomIndex + 1]) {
+      roomParam = pathParts[roomIndex + 1];
+    }
+
     if (roomParam) {
       navigateTo('meeting', roomParam);
     }
