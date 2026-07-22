@@ -3,7 +3,8 @@ import { Page, UserSession } from '../App';
 import { Socket, io } from 'socket.io-client';
 import {
   Mic, MicOff, Video as VideoIcon, VideoOff, PhoneOff, MessageSquare,
-  Edit, HelpCircle, Monitor, Users, Smile, Hand, Play, RotateCcw, Home, MessageSquareQuote, CheckCircle, ShieldCheck, ArrowLeft
+  Edit, HelpCircle, Monitor, Users, Smile, Hand, Play, RotateCcw, Home, MessageSquareQuote, CheckCircle, ShieldCheck, ArrowLeft,
+  Pin, PinOff
 } from 'lucide-react';
 import ChatPanel from '../components/ChatPanel';
 import Whiteboard from '../components/Whiteboard';
@@ -62,6 +63,7 @@ export default function MeetingRoom({
   const [handRaised, setHandRaised] = useState(false);
   const [activeTab, setActiveTab] = useState<'none' | 'chat' | 'whiteboard'>('none');
   const [peers, setPeers] = useState<{ socketId: string; userId: string; userName: string; handRaised: boolean; stream?: MediaStream }[]>([]);
+  const [pinnedId, setPinnedId] = useState<string | null>(null);
   
   // Audio/Video elements
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -575,6 +577,91 @@ export default function MeetingRoom({
     }
   };
 
+  const renderParticipantVideo = (id: string, name: string, isLocal: boolean, stream: MediaStream | null, isCamOn: boolean, isMicOn: boolean, isHandRaised: boolean) => {
+    const isPinned = pinnedId === id;
+    return (
+      <div className={`relative w-full h-full rounded-2xl overflow-hidden bg-slate-900 border group shadow-lg transition-all ${isHandRaised ? 'speaking-indicator' : 'border-white/5'}`}>
+        {/* Stream Video or Avatar */}
+        {isCamOn && (stream || isLocal) ? (
+          isLocal ? (
+            <video
+              ref={setLocalVideoRef}
+              autoPlay
+              playsInline
+              muted
+              className={`absolute inset-0 w-full h-full object-cover ${presenting ? '' : 'scale-x-[-1]'}`}
+            />
+          ) : (
+            <RemoteVideo
+              stream={stream!}
+              className="absolute inset-0 w-full h-full object-cover scale-x-[-1]"
+            />
+          )
+        ) : (
+          <div className="absolute inset-0 bg-slate-950 flex items-center justify-center">
+            <div className="w-16 h-16 rounded-full bg-purple-600/10 text-purple-400 flex items-center justify-center font-bold text-xl uppercase">
+              {name.slice(0, 2)}
+            </div>
+          </div>
+        )}
+
+        {/* Info overlay */}
+        <div className="absolute bottom-3 left-3 bg-black/60 px-2.5 py-1 rounded-lg text-[10px] text-white flex items-center gap-1.5 backdrop-blur-sm">
+          <span>{name} {isLocal && '(You)'}</span>
+          {isMicOn ? <Mic className="w-3 h-3 text-purple-400" /> : <MicOff className="w-3 h-3 text-rose-400" />}
+        </div>
+
+        {/* Hand Raised Icon */}
+        {isHandRaised && (
+          <div className="absolute top-3 right-3 bg-purple-600 p-1.5 rounded-lg text-white">
+            <Hand className="w-3.5 h-3.5" />
+          </div>
+        )}
+
+        {/* Hoverable Pin Action Button */}
+        <button
+          onClick={() => setPinnedId(isPinned ? null : id)}
+          className={`absolute top-3 left-3 p-1.5 rounded-lg bg-black/60 text-white transition-all hover:bg-black/80 ${isPinned ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+          title={isPinned ? "Unpin participant" : "Pin participant to screen"}
+        >
+          {isPinned ? <PinOff className="w-3.5 h-3.5 text-purple-400" /> : <Pin className="w-3.5 h-3.5" />}
+        </button>
+      </div>
+    );
+  };
+
+  const renderScreenShareTemplate = () => {
+    const isPinned = pinnedId === 'screenshare';
+    return (
+      <div className="relative w-full h-full rounded-2xl overflow-hidden bg-slate-900 border border-blue-500/30 group shadow-lg">
+        <div className="absolute inset-0 bg-slate-950/95 flex flex-col items-center justify-center text-center p-6 space-y-3">
+          <div className="p-4 rounded-full bg-blue-500/10 text-blue-400">
+            <Monitor className="w-8 h-8" />
+          </div>
+          <div className="space-y-1">
+            <p className="text-sm font-bold text-white">You are presenting</p>
+            <p className="text-xs text-slate-500">Your screen stream is synchronized and visible to all participants</p>
+          </div>
+          <button
+            onClick={toggleScreenShare}
+            className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-1.5 rounded-xl text-xs font-bold transition-all"
+          >
+            Stop presenting
+          </button>
+        </div>
+
+        {/* Hoverable Pin Action Button */}
+        <button
+          onClick={() => setPinnedId(isPinned ? null : 'screenshare')}
+          className={`absolute top-3 left-3 p-1.5 rounded-lg bg-black/60 text-white transition-all hover:bg-black/80 ${isPinned ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+          title={isPinned ? "Unpin presentation" : "Pin presentation to screen"}
+        >
+          {isPinned ? <PinOff className="w-3.5 h-3.5 text-purple-400" /> : <Pin className="w-3.5 h-3.5" />}
+        </button>
+      </div>
+    );
+  };
+
   const sidebarOpen = activeTab !== 'none';
 
   return (
@@ -731,103 +818,61 @@ export default function MeetingRoom({
         <div className="flex-1 flex overflow-hidden">
           {/* Main call grid space */}
           <div className="flex-1 flex flex-col justify-between p-4 relative overflow-hidden">
-            {/* Header / Room label */}
-            <div className="absolute top-4 left-4 z-10 flex items-center gap-2.5">
-              <span className={`px-3.5 py-1.5 rounded-xl border text-xs font-bold backdrop-blur-md ${
-                theme === 'dark' ? 'bg-black/50 border-white/5 text-slate-300' : 'bg-white/80 border-slate-200 text-slate-700 shadow-sm'
-              }`}>
-                Weekly Sync • Q4 Strategy
-              </span>
-            </div>
-
-            {/* Video Grid */}
-            <div className="flex-1 flex items-center justify-center max-w-6xl mx-auto w-full my-2 sm:my-6 md:my-12 overflow-y-auto">
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-2 sm:gap-4 w-full">
-                
-                {/* Peer 4: Local camera (You) */}
-                <div className={`relative aspect-video rounded-2xl overflow-hidden bg-slate-900 border group shadow-lg transition-all ${handRaised ? 'speaking-indicator' : 'border-white/5'}`}>
-                  {camOn ? (
-                    <video
-                      ref={setLocalVideoRef}
-                      autoPlay
-                      playsInline
-                      muted
-                      className={`absolute inset-0 w-full h-full object-cover ${presenting ? '' : 'scale-x-[-1]'}`}
-                    />
-                  ) : (
-                    <div className="absolute inset-0 bg-slate-950 flex items-center justify-center">
-                      <div className="w-16 h-16 rounded-full bg-purple-600/10 text-purple-400 flex items-center justify-center font-bold text-xl">
-                        {myName.slice(0, 2).toUpperCase()}
-                      </div>
-                    </div>
-                  )}
-                  <div className="absolute bottom-3 left-3 bg-black/60 px-2.5 py-1 rounded-lg text-[10px] text-white flex items-center gap-1.5 backdrop-blur-sm">
-                    <span>{myName} (You)</span>
-                    {micOn ? <Mic className="w-3 h-3 text-purple-400" /> : <MicOff className="w-3 h-3 text-rose-400" />}
+            {/* Video Container (Grid or Pinned View) */}
+            <div className="flex-1 flex items-center justify-center max-w-6xl mx-auto w-full my-2 sm:my-4 md:my-8 overflow-y-auto">
+              {pinnedId ? (
+                /* Focused/Filmstrip Layout */
+                <div className="flex flex-col gap-4 w-full h-full justify-center items-center">
+                  {/* Large Pinned Viewport */}
+                  <div className="w-full flex-1 max-h-[62vh] aspect-video">
+                    {pinnedId === 'local' && renderParticipantVideo('local', myName, true, localStreamRef.current, camOn, micOn, handRaised)}
+                    {pinnedId === 'screenshare' && renderScreenShareTemplate()}
+                    {pinnedId !== 'local' && pinnedId !== 'screenshare' && (() => {
+                      const peer = peers.find(p => p.socketId === pinnedId);
+                      return peer ? renderParticipantVideo(peer.socketId, peer.userName, false, peer.stream || null, true, true, peer.handRaised) : null;
+                    })()}
                   </div>
-                  {handRaised && (
-                    <div className="absolute top-3 right-3 bg-purple-600 p-1.5 rounded-lg text-white">
-                      <Hand className="w-3.5 h-3.5" />
+
+                  {/* Filmstrip Scrollbar of other participants */}
+                  <div className="flex gap-3 overflow-x-auto w-full py-1.5 justify-start sm:justify-center">
+                    {pinnedId !== 'local' && (
+                      <div className="w-40 sm:w-48 aspect-video flex-shrink-0">
+                        {renderParticipantVideo('local', myName, true, localStreamRef.current, camOn, micOn, handRaised)}
+                      </div>
+                    )}
+                    {peers.map(peer => pinnedId !== peer.socketId && (
+                      <div key={peer.socketId} className="w-40 sm:w-48 aspect-video flex-shrink-0">
+                        {renderParticipantVideo(peer.socketId, peer.userName, false, peer.stream || null, true, true, peer.handRaised)}
+                      </div>
+                    ))}
+                    {presenting && pinnedId !== 'screenshare' && (
+                      <div className="w-40 sm:w-48 aspect-video flex-shrink-0">
+                        {renderScreenShareTemplate()}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                /* Default Balanced Grid Layout */
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-2 sm:gap-4 w-full">
+                  {/* Local participant */}
+                  <div className="aspect-video">
+                    {renderParticipantVideo('local', myName, true, localStreamRef.current, camOn, micOn, handRaised)}
+                  </div>
+                  {/* Remote participants */}
+                  {peers.map(peer => (
+                    <div key={peer.socketId} className="aspect-video">
+                      {renderParticipantVideo(peer.socketId, peer.userName, false, peer.stream || null, true, true, peer.handRaised)}
+                    </div>
+                  ))}
+                  {/* Screen share */}
+                  {presenting && (
+                    <div className="aspect-video col-span-1 sm:col-span-2">
+                      {renderScreenShareTemplate()}
                     </div>
                   )}
                 </div>
-
-                {/* Dynamically mapped remote peers */}
-                {peers.map((peer) => (
-                  <div
-                    key={peer.socketId}
-                    className={`relative aspect-video rounded-2xl overflow-hidden bg-slate-900 border group shadow-lg transition-all ${
-                      peer.handRaised ? 'speaking-indicator' : 'border-white/5'
-                    }`}
-                  >
-                    {peer.stream ? (
-                      <RemoteVideo
-                        stream={peer.stream}
-                        className="absolute inset-0 w-full h-full object-cover scale-x-[-1]"
-                      />
-                    ) : (
-                      <div className="absolute inset-0 bg-gradient-to-tr from-slate-950 via-slate-900 to-slate-950 flex items-center justify-center text-slate-500">
-                        <div className="text-center space-y-2">
-                          <div className="w-16 h-16 rounded-full bg-blue-600/10 text-blue-400 flex items-center justify-center font-bold text-xl mx-auto uppercase">
-                            {peer.userName.slice(0, 2)}
-                          </div>
-                          <p className="text-xs text-slate-400 font-semibold">{peer.userName}</p>
-                        </div>
-                      </div>
-                    )}
-                    <div className="absolute bottom-3 left-3 bg-black/60 px-2.5 py-1 rounded-lg text-[10px] text-white flex items-center gap-1.5 backdrop-blur-sm">
-                      <span>{peer.userName}</span>
-                      <Mic className="w-3 h-3 text-slate-400" />
-                    </div>
-                    {peer.handRaised && (
-                      <div className="absolute top-3 right-3 bg-purple-600 p-1.5 rounded-lg text-white">
-                        <Hand className="w-3.5 h-3.5" />
-                      </div>
-                    )}
-                  </div>
-                ))}
-
-                {/* Peer 5: Screen share presentation template */}
-                {presenting && (
-                  <div className="relative aspect-video rounded-2xl overflow-hidden bg-slate-900 border border-blue-500/30 group shadow-lg col-span-1 sm:col-span-2">
-                    <div className="absolute inset-0 bg-slate-950/95 flex flex-col items-center justify-center text-center p-6 space-y-3">
-                      <div className="p-4 rounded-full bg-blue-500/10 text-blue-400">
-                        <Monitor className="w-8 h-8" />
-                      </div>
-                      <div className="space-y-1">
-                        <p className="text-sm font-bold text-white">You are presenting</p>
-                        <p className="text-xs text-slate-500">Your screen stream is synchronized and visible to all participants</p>
-                      </div>
-                      <button
-                        onClick={toggleScreenShare}
-                        className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-1.5 rounded-xl text-xs font-bold transition-all"
-                      >
-                        Stop presenting
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
+              )}
             </div>
 
             {/* Captions Overlay */}
