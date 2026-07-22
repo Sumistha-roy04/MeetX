@@ -305,18 +305,42 @@ export default function Dashboard({ navigateTo, notify, user, theme }: Dashboard
             <p className="text-xs text-slate-400 leading-relaxed">
               Copy this link and send it to people you want to meet with. Be sure to save it so you can use it later.
             </p>
-            <div className="flex items-center justify-between p-3.5 rounded-xl bg-slate-950 border border-white/5 gap-3">
-              <code className="text-xs font-semibold text-blue-400 break-all select-all">
-                {window.location.origin}/room/{laterCode}
-              </code>
-              <button
-                onClick={handleCopyLink}
-                className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1.5 text-xs font-semibold transition-all shrink-0"
-              >
-                <Clipboard className="w-4 h-4" />
-                <span>Copy</span>
-              </button>
-            </div>
+            {(() => {
+              const meetingLink = window.location.origin.includes('localhost')
+                ? `${window.location.origin}/?room=${laterCode}`
+                : `https://meet.pi2.in/meetx/?room=${laterCode}`;
+              return (
+                <div className="space-y-4">
+                  <div className="p-3 bg-slate-950 border border-white/5 rounded-xl text-center space-y-1">
+                    <span className="text-[10px] uppercase font-bold text-slate-500 tracking-widest block">Room Code</span>
+                    <span className="text-lg font-black tracking-widest text-white select-all">{laterCode}</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Clickable Meeting Link</label>
+                    <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950 border border-white/5 gap-3">
+                      <a
+                        href={meetingLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs font-semibold text-blue-400 hover:underline break-all select-all flex-1"
+                      >
+                        {meetingLink}
+                      </a>
+                      <button
+                        onClick={() => {
+                          navigator.clipboard.writeText(meetingLink);
+                          notify('Link copied to clipboard!', 'success');
+                        }}
+                        className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1.5 text-xs font-semibold transition-all shrink-0"
+                      >
+                        <Clipboard className="w-4 h-4" />
+                        <span>Copy</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

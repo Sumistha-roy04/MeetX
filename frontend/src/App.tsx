@@ -44,6 +44,13 @@ export default function App() {
   };
 
   useEffect(() => {
+    // Parse room URL parameter to automatically join a meeting (e.g. ?room=abc-defg-hij)
+    const urlParams = new URLSearchParams(window.location.search);
+    const roomParam = urlParams.get('room');
+    if (roomParam) {
+      navigateTo('meeting', roomParam);
+    }
+
     // Check if user session is saved
     const savedUser = localStorage.getItem('meetx_user');
     const savedToken = localStorage.getItem('meetx_token');
@@ -56,7 +63,7 @@ export default function App() {
     } else {
       html.classList.remove('dark');
     }
-    if (savedUser && savedToken) {
+    if (savedUser && savedToken && !roomParam) {
       setUser(JSON.parse(savedUser));
       setCurrentPage('dashboard');
     }
