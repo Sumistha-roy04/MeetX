@@ -318,6 +318,13 @@ io.on('connection', (socket) => {
     });
   });
 
+  socket.on('ice-candidate', ({ target, candidate }) => {
+    io.to(target).emit('ice-candidate', {
+      sender: socket.id,
+      candidate
+    });
+  });
+
   // Collaborative Whiteboard signaling
   socket.on('draw', (drawData) => {
     if (socket.roomId) {

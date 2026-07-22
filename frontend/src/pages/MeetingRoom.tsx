@@ -21,6 +21,25 @@ interface MeetingRoomProps {
   theme: 'dark' | 'light';
 }
 
+function RemoteVideo({ stream, className }: { stream: MediaStream; className?: string }) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    if (videoRef.current && stream) {
+      videoRef.current.srcObject = stream;
+    }
+  }, [stream]);
+
+  return (
+    <video
+      ref={videoRef}
+      autoPlay
+      playsInline
+      className={className}
+    />
+  );
+}
+
 export default function MeetingRoom({
   meetingCode, user, isGuest, guestName, setGuestName, setIsGuest, navigateTo, notify, theme
 }: MeetingRoomProps) {
@@ -40,12 +59,13 @@ export default function MeetingRoom({
   const [presenting, setPresenting] = useState(false);
   const [handRaised, setHandRaised] = useState(false);
   const [activeTab, setActiveTab] = useState<'none' | 'chat' | 'ai' | 'whiteboard'>('none');
-  const [peers, setPeers] = useState<{ socketId: string; userId: string; userName: string; handRaised: boolean }[]>([]);
+  const [peers, setPeers] = useState<{ socketId: string; userId: string; userName: string; handRaised: boolean; stream?: MediaStream }[]>([]);
   
   // Audio/Video elements
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const socketRef = useRef<Socket | null>(null);
+  const pcsRef = useRef<{ [socketId: string]: RTCPeerConnection }>({});
 
   // Participant details
   const myName = user?.name || guestName || 'Guest Participant';
@@ -86,6 +106,56 @@ export default function MeetingRoom({
     }
   };
 
+  const createPeerConnection = (peerSocketId: string, userName: string, isInitiator: boolean, socket: any) => {
+    const pc = new RTCPeerConnection({
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' }
+      ]
+    });
+
+    pcsRef.current[peerSocketId] = pc;
+
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach(track => {
+        pc.addTrack(track, localStreamRef.current!);
+      });
+    }
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate) {
+        socket.emit('ice-candidate', {
+          target: peerSocketId,
+          candidate: event.candidate
+        });
+      }
+    };
+
+    pc.ontrack = (event) => {
+      setPeers(prev => prev.map(p => {
+        if (p.socketId === peerSocketId) {
+          return { ...p, stream: event.streams[0] };
+        }
+        return p;
+      }));
+    };
+
+    if (isInitiator) {
+      pc.createOffer()
+        .then(offer => pc.setLocalDescription(offer))
+        .then(() => {
+          socket.emit('sending-signal', {
+            userToSignal: peerSocketId,
+            signal: pc.localDescription,
+            callerId: socket.id,
+            callerName: myName
+          });
+        })
+        .catch(err => console.error('Error creating offer:', err));
+    }
+
+    return pc;
+  };
+
   // Socket and WebRTC Signalling setup (runs when entering active call)
   const handleJoinCall = () => {
     if (isGuest && !guestName.trim()) {
@@ -106,6 +176,9 @@ export default function MeetingRoom({
 
     socket.on('all-users', (users: any) => {
       setPeers(users.map((u: any) => ({ ...u, handRaised: false })));
+      users.forEach((user: any) => {
+        createPeerConnection(user.socketId, user.userName, true, socket);
+      });
     });
 
     socket.on('user-connected', ({ socketId, userId, userName }) => {
@@ -113,7 +186,41 @@ export default function MeetingRoom({
       notify(`${userName} joined the meeting`, 'info');
     });
 
+    socket.on('user-joined', ({ signal, callerId, callerName }) => {
+      const pc = createPeerConnection(callerId, callerName, false, socket);
+      pc.setRemoteDescription(new RTCSessionDescription(signal))
+        .then(() => pc.createAnswer())
+        .then(answer => pc.setLocalDescription(answer))
+        .then(() => {
+          socket.emit('returning-signal', {
+            signal: pc.localDescription,
+            callerId
+          });
+        })
+        .catch(err => console.error('Error handling user-joined offer:', err));
+    });
+
+    socket.on('receiving-returned-signal', ({ signal, id }) => {
+      const pc = pcsRef.current[id];
+      if (pc) {
+        pc.setRemoteDescription(new RTCSessionDescription(signal))
+          .catch(err => console.error('Error setting remote answer:', err));
+      }
+    });
+
+    socket.on('ice-candidate', ({ sender, candidate }) => {
+      const pc = pcsRef.current[sender];
+      if (pc) {
+        pc.addIceCandidate(new RTCIceCandidate(candidate))
+          .catch(err => console.error('Error adding ICE candidate:', err));
+      }
+    });
+
     socket.on('user-disconnected', (socketId) => {
+      if (pcsRef.current[socketId]) {
+        pcsRef.current[socketId].close();
+        delete pcsRef.current[socketId];
+      }
       setPeers(prev => {
         const user = prev.find(p => p.socketId === socketId);
         if (user) {
@@ -133,6 +240,13 @@ export default function MeetingRoom({
       socketRef.current.disconnect();
       socketRef.current = null;
     }
+    
+    // Clean up all peer connections
+    Object.keys(pcsRef.current).forEach(socketId => {
+      pcsRef.current[socketId].close();
+    });
+    pcsRef.current = {};
+
     setPeers([]);
     stopMedia();
     setRoomState('left');
@@ -370,14 +484,21 @@ export default function MeetingRoom({
                       peer.handRaised ? 'speaking-indicator' : 'border-white/5'
                     }`}
                   >
-                    <div className="absolute inset-0 bg-gradient-to-tr from-slate-950 via-slate-900 to-slate-950 flex items-center justify-center text-slate-500">
-                      <div className="text-center space-y-2">
-                        <div className="w-16 h-16 rounded-full bg-blue-600/10 text-blue-400 flex items-center justify-center font-bold text-xl mx-auto uppercase">
-                          {peer.userName.slice(0, 2)}
+                    {peer.stream ? (
+                      <RemoteVideo
+                        stream={peer.stream}
+                        className="absolute inset-0 w-full h-full object-cover scale-x-[-1]"
+                      />
+                    ) : (
+                      <div className="absolute inset-0 bg-gradient-to-tr from-slate-950 via-slate-900 to-slate-950 flex items-center justify-center text-slate-500">
+                        <div className="text-center space-y-2">
+                          <div className="w-16 h-16 rounded-full bg-blue-600/10 text-blue-400 flex items-center justify-center font-bold text-xl mx-auto uppercase">
+                            {peer.userName.slice(0, 2)}
+                          </div>
+                          <p className="text-xs text-slate-400 font-semibold">{peer.userName}</p>
                         </div>
-                        <p className="text-xs text-slate-400 font-semibold">{peer.userName}</p>
                       </div>
-                    </div>
+                    )}
                     <div className="absolute bottom-3 left-3 bg-black/60 px-2.5 py-1 rounded-lg text-[10px] text-white flex items-center gap-1.5 backdrop-blur-sm">
                       <span>{peer.userName}</span>
                       <Mic className="w-3 h-3 text-slate-400" />
