@@ -112,7 +112,7 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
     navigateTo('dashboard');
   };
 
-  const handleSendOTP = async (e: React.FormEvent) => {
+  const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name || !email || !password) {
       notify('Please fill in Name, Email and Password first', 'warn');
@@ -129,72 +129,35 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
     setLoading(true);
 
     try {
-      const res = await fetch('https://meetx-backend-k5px.onrender.com/api/auth/send-otp', {
+      const res = await fetch('https://meetx-backend-k5px.onrender.com/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setSentOtp(data.otp);
-        setShowOtp(true);
-        notify(`OTP code sent! (Demo Code: ${data.otp})`, 'success');
-      } else {
-        notify(data.error || 'Failed to send OTP', 'warn');
-      }
-    } catch (err) {
-      // Mock Fallback
-      const mockOtp = Math.floor(100000 + Math.random() * 900000).toString();
-      setSentOtp(mockOtp);
-      setShowOtp(true);
-      notify(`OTP sent to ${email} (Demo Code: ${mockOtp})`, 'success');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleVerifyRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!otpCode) {
-      notify('Please enter the OTP verification code', 'warn');
-      return;
-    }
-    setLoading(true);
-
-    try {
-      const res = await fetch('https://meetx-backend-k5px.onrender.com/api/auth/register-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, password, otp: otpCode })
+        body: JSON.stringify({ name, email, password })
       });
       const data = await res.json();
       if (res.ok) {
         localStorage.setItem('meetx_token', data.token);
         localStorage.setItem('meetx_user', JSON.stringify(data.user));
         setUser(data.user);
-        notify(`Registration verified! Welcome ${data.user.name}`, 'success');
+        notify(`Welcome to MeetX, ${data.user.name}!`, 'success');
         navigateTo('dashboard');
       } else {
-        notify(data.error || 'Invalid OTP code', 'warn');
+        notify(data.error || 'Registration failed', 'warn');
       }
     } catch (err) {
-      // Mock verification fallback
-      if (otpCode === sentOtp) {
-        const mockUser = {
-          id: 'u_' + Math.random().toString(36).substr(2, 5),
-          name,
-          email,
-          company: 'MeetX Local Demo',
-          theme: 'dark'
-        };
-        localStorage.setItem('meetx_token', 'mock_verified_token');
-        localStorage.setItem('meetx_user', JSON.stringify(mockUser));
-        setUser(mockUser);
-        notify(`Registration verified! Welcome ${name}`, 'success');
-        navigateTo('dashboard');
-      } else {
-        notify('Incorrect OTP code verification', 'warn');
-      }
+      // Mock Fallback
+      const mockUser = {
+        id: 'u_' + Math.random().toString(36).substr(2, 5),
+        name,
+        email,
+        company: 'MeetX Local Demo',
+        theme: 'dark'
+      };
+      localStorage.setItem('meetx_token', 'mock_verified_token');
+      localStorage.setItem('meetx_user', JSON.stringify(mockUser));
+      setUser(mockUser);
+      notify(`Welcome to MeetX, ${name}!`, 'success');
+      navigateTo('dashboard');
     } finally {
       setLoading(false);
     }
@@ -365,7 +328,7 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
           </form>
         ) : (
           /* SignUp / Registration Form */
-          <form className="mt-8 space-y-4" onSubmit={handleSendOTP}>
+          <form className="mt-8 space-y-4" onSubmit={handleRegister}>
             <div className="grid grid-cols-2 gap-4">
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
@@ -457,7 +420,7 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
                 disabled={loading}
                 className="w-full flex justify-center py-3 px-4 text-sm font-bold rounded-xl text-white bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500 transition-all disabled:opacity-50"
               >
-                {loading ? 'Sending OTP...' : 'Send Verification OTP'}
+                {loading ? 'Creating Account...' : 'Create Account'}
               </button>
             </div>
           </form>
