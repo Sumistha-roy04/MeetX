@@ -2,11 +2,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Page, UserSession } from '../App';
 import { Socket, io } from 'socket.io-client';
 import {
-  Mic, MicOff, Video as VideoIcon, VideoOff, PhoneOff, MessageSquare, Sparkles,
+  Mic, MicOff, Video as VideoIcon, VideoOff, PhoneOff, MessageSquare,
   Edit, HelpCircle, Monitor, Users, Smile, Hand, Play, RotateCcw, Home, MessageSquareQuote, CheckCircle, ShieldCheck, ArrowLeft
 } from 'lucide-react';
 import ChatPanel from '../components/ChatPanel';
-import AIPanel from '../components/AIPanel';
 import Whiteboard from '../components/Whiteboard';
 
 interface MeetingRoomProps {
@@ -61,7 +60,7 @@ export default function MeetingRoom({
   const [camOn, setCamOn] = useState(true);
   const [presenting, setPresenting] = useState(false);
   const [handRaised, setHandRaised] = useState(false);
-  const [activeTab, setActiveTab] = useState<'none' | 'chat' | 'ai' | 'whiteboard'>('none');
+  const [activeTab, setActiveTab] = useState<'none' | 'chat' | 'whiteboard'>('none');
   const [peers, setPeers] = useState<{ socketId: string; userId: string; userName: string; handRaised: boolean; stream?: MediaStream }[]>([]);
   
   // Audio/Video elements
@@ -71,6 +70,13 @@ export default function MeetingRoom({
   const pcsRef = useRef<{ [socketId: string]: RTCPeerConnection }>({});
   const candidatesQueueRef = useRef<{ [socketId: string]: RTCIceCandidateInit[] }>({});
   const remoteStreamsRef = useRef<{ [socketId: string]: MediaStream }>({});
+  const screenStreamRef = useRef<MediaStream | null>(null);
+
+  // Captions Speech Recognition
+  const [captionsOn, setCaptionsOn] = useState(false);
+  const [activeCaptions, setActiveCaptions] = useState<{ userName: string; text: string }[]>([]);
+  const recognitionRef = useRef<any>(null);
+  const captionsOnRef = useRef(false);
 
   const setLocalVideoRef = (el: HTMLVideoElement | null) => {
     localVideoRef.current = el;
@@ -346,9 +352,36 @@ export default function MeetingRoom({
     socket.on('user-hand-toggled', ({ socketId, isRaised }) => {
       setPeers(prev => prev.map(p => p.socketId === socketId ? { ...p, handRaised: isRaised } : p));
     });
+
+    socket.on('speech-caption', ({ userName, text }) => {
+      setActiveCaptions(prev => {
+        const filtered = prev.filter(c => c.userName !== userName);
+        return [...filtered, { userName, text }].slice(-3);
+      });
+      setTimeout(() => {
+        setActiveCaptions(prev => prev.filter(c => c.text !== text));
+      }, 5000);
+    });
   };
 
   const handleLeaveCall = () => {
+    // Stop screen share if active
+    if (screenStreamRef.current) {
+      screenStreamRef.current.getTracks().forEach(track => track.stop());
+      screenStreamRef.current = null;
+    }
+    setPresenting(false);
+
+    // Stop speech recognition if active
+    if (recognitionRef.current) {
+      recognitionRef.current.onend = null;
+      recognitionRef.current.stop();
+      recognitionRef.current = null;
+    }
+    setCaptionsOn(false);
+    captionsOnRef.current = false;
+    setActiveCaptions([]);
+
     if (socketRef.current) {
       socketRef.current.disconnect();
       socketRef.current = null;
@@ -399,9 +432,147 @@ export default function MeetingRoom({
     notify(nextState ? 'You raised your hand' : 'You lowered your hand', 'info');
   };
 
-  const toggleScreenShare = () => {
-    setPresenting(prev => !prev);
-    notify(presenting ? 'Stopped presenting screen' : 'You are now presenting your screen', 'success');
+  const stopScreenShare = () => {
+    if (screenStreamRef.current) {
+      screenStreamRef.current.getTracks().forEach(track => track.stop());
+      screenStreamRef.current = null;
+    }
+
+    setPresenting(false);
+    notify('Stopped presenting screen', 'info');
+
+    // Restore camera tracks on peer connections
+    const cameraVideoTrack = localStreamRef.current?.getVideoTracks()[0];
+    if (cameraVideoTrack) {
+      Object.values(pcsRef.current).forEach(pc => {
+        const sender = pc.getSenders().find(s => s.track?.kind === 'video');
+        if (sender) {
+          sender.replaceTrack(cameraVideoTrack).catch(err => console.warn(err));
+        }
+      });
+    }
+
+    // Restore local video element
+    if (localVideoRef.current && localStreamRef.current) {
+      localVideoRef.current.srcObject = localStreamRef.current;
+    }
+  };
+
+  const toggleScreenShare = async () => {
+    if (presenting) {
+      stopScreenShare();
+    } else {
+      try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: true
+        });
+        screenStreamRef.current = stream;
+        setPresenting(true);
+        notify('You are now presenting your screen', 'success');
+
+        const screenVideoTrack = stream.getVideoTracks()[0];
+        screenVideoTrack.onended = () => {
+          stopScreenShare();
+        };
+
+        // Replace track on all active peer connections
+        Object.values(pcsRef.current).forEach(pc => {
+          const sender = pc.getSenders().find(s => s.track?.kind === 'video');
+          if (sender) {
+            sender.replaceTrack(screenVideoTrack).catch(err => console.warn(err));
+          }
+        });
+
+        // Show locally
+        if (localVideoRef.current) {
+          localVideoRef.current.srcObject = stream;
+        }
+      } catch (err) {
+        console.warn('Screen share failed:', err);
+        notify('Screen sharing cancelled or failed', 'warn');
+      }
+    }
+  };
+
+  const toggleCaptions = () => {
+    const nextState = !captionsOn;
+    setCaptionsOn(nextState);
+    captionsOnRef.current = nextState;
+
+    if (nextState) {
+      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        notify('Speech Recognition not supported in this browser.', 'warn');
+        setCaptionsOn(false);
+        captionsOnRef.current = false;
+        return;
+      }
+
+      const recognition = new SpeechRecognition();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = 'en-US';
+
+      recognition.onresult = (event: any) => {
+        let interimTranscript = '';
+        let finalTranscript = '';
+
+        for (let i = event.resultIndex; i < event.results.length; ++i) {
+          if (event.results[i].isFinal) {
+            finalTranscript += event.results[i][0].transcript;
+          } else {
+            interimTranscript += event.results[i][0].transcript;
+          }
+        }
+
+        const text = finalTranscript || interimTranscript;
+        if (text.trim()) {
+          // Display locally
+          setActiveCaptions(prev => {
+            const filtered = prev.filter(c => c.userName !== myName);
+            return [...filtered, { userName: myName, text }].slice(-3);
+          });
+
+          // Broadcast to other peers
+          socketRef.current?.emit('speech-caption', {
+            roomId: meetingCode,
+            userName: myName,
+            text
+          });
+        }
+      };
+
+      recognition.onerror = (event: any) => {
+        console.warn('Speech recognition error:', event.error);
+      };
+
+      recognition.onend = () => {
+        if (captionsOnRef.current && recognitionRef.current) {
+          try {
+            recognitionRef.current.start();
+          } catch (e) {
+            console.error('Failed to restart speech recognition:', e);
+          }
+        }
+      };
+
+      recognitionRef.current = recognition;
+      try {
+        recognition.start();
+        notify('Captions turned on', 'success');
+      } catch (err) {
+        console.error(err);
+      }
+    } else {
+      if (recognitionRef.current) {
+        recognitionRef.current.onend = null;
+        recognitionRef.current.stop();
+        recognitionRef.current = null;
+      }
+      setActiveCaptions([]);
+      notify('Captions turned off', 'info');
+    }
   };
 
   const sidebarOpen = activeTab !== 'none';
@@ -581,7 +752,7 @@ export default function MeetingRoom({
                       autoPlay
                       playsInline
                       muted
-                      className="absolute inset-0 w-full h-full object-cover scale-x-[-1]"
+                      className={`absolute inset-0 w-full h-full object-cover ${presenting ? '' : 'scale-x-[-1]'}`}
                     />
                   ) : (
                     <div className="absolute inset-0 bg-slate-950 flex items-center justify-center">
@@ -657,7 +828,21 @@ export default function MeetingRoom({
                   </div>
                 )}
               </div>
-            </div>            {/* Bottom Controls Bar */}
+            </div>
+
+            {/* Captions Overlay */}
+            {activeCaptions.length > 0 && (
+              <div className="absolute bottom-28 left-1/2 -translate-x-1/2 z-20 flex flex-col gap-2 items-center w-full max-w-xl px-4 pointer-events-none">
+                {activeCaptions.map((cap, i) => (
+                  <div key={i} className="bg-black/75 px-4.5 py-2 rounded-xl text-xs sm:text-sm text-white font-medium text-center shadow-lg border border-white/5 backdrop-blur-md max-w-full">
+                    <span className="text-purple-400 font-bold uppercase tracking-wider text-[10px] mr-1.5">{cap.userName}:</span>
+                    <span>{cap.text}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Bottom Controls Bar */}
             <div className={`flex flex-col md:flex-row items-center justify-between p-3 md:p-4 rounded-2xl md:rounded-3xl border max-w-4xl mx-auto w-full backdrop-blur-md gap-3 md:gap-0 ${
               theme === 'dark' ? 'bg-slate-900/80 border-white/5 text-white' : 'bg-white border-slate-200 text-slate-800 shadow-lg'
             }`}>
@@ -689,21 +874,15 @@ export default function MeetingRoom({
                     <Edit className="w-4 h-4" />
                   </button>
 
-                  <button
-                    onClick={() => setActiveTab(activeTab === 'ai' ? 'none' : 'ai')}
-                    className={`p-2 rounded-xl border transition-all ${getBtnClass(activeTab === 'ai', 'indigo')}`}
-                    title="AI meeting helper"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                  </button>
+
                 </div>
 
                 {/* Additional features that normally sit in center row on desktop, shown next to utility buttons on mobile */}
                 <div className="flex md:hidden items-center gap-2">
                   <button
-                    onClick={() => notify('Captions toggle coming soon!', 'info')}
-                    className={`p-2 rounded-xl border ${
-                      theme === 'dark' ? 'border-white/5 bg-slate-800 hover:bg-slate-700 text-slate-450' : 'border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-600'
+                    onClick={toggleCaptions}
+                    className={`p-2 rounded-xl border transition-all ${
+                      captionsOn ? 'bg-purple-600 border-purple-500 text-white' : (theme === 'dark' ? 'border-white/5 bg-slate-800 hover:bg-slate-700 text-slate-400' : 'border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-600')
                     }`}
                     title="Captions"
                   >
@@ -756,9 +935,9 @@ export default function MeetingRoom({
 
                 {/* Desktop-only secondary buttons */}
                 <button
-                  onClick={() => notify('Captions toggle coming soon!', 'info')}
-                  className={`hidden md:block p-3 rounded-2xl border ${
-                    theme === 'dark' ? 'border-white/5 bg-slate-800 hover:bg-slate-700 text-slate-300' : 'border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-655'
+                  onClick={toggleCaptions}
+                  className={`hidden md:block p-3 rounded-2xl border transition-all ${
+                    captionsOn ? 'bg-purple-600 border-purple-500 text-white' : (theme === 'dark' ? 'border-white/5 bg-slate-800 hover:bg-slate-700 text-slate-300' : 'border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-655')
                   }`}
                   title="Captions"
                 >
@@ -803,9 +982,6 @@ export default function MeetingRoom({
             <div className={`h-full flex-shrink-0 animate-float border-l shadow-2xl relative ${theme === 'dark' ? 'border-white/5' : 'border-slate-200'}`}>
               {activeTab === 'chat' && (
                 <ChatPanel socket={socketRef.current} roomId={meetingCode} userName={myName} userId={myId} theme={theme} />
-              )}
-              {activeTab === 'ai' && (
-                <AIPanel theme={theme} />
               )}
               {activeTab === 'whiteboard' && (
                 <div className={`w-80 h-full p-4 border-l ${theme === 'dark' ? 'bg-slate-900 border-white/5' : 'bg-white border-slate-200'}`}>

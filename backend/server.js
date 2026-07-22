@@ -325,6 +325,10 @@ io.on('connection', (socket) => {
     });
   });
 
+  socket.on('speech-caption', ({ roomId, userName, text }) => {
+    socket.to(roomId).emit('speech-caption', { userName, text });
+  });
+
   // Collaborative Whiteboard signaling
   socket.on('draw', (drawData) => {
     if (socket.roomId) {
