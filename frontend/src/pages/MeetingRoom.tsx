@@ -66,6 +66,7 @@ export default function MeetingRoom({
   const localStreamRef = useRef<MediaStream | null>(null);
   const socketRef = useRef<Socket | null>(null);
   const pcsRef = useRef<{ [socketId: string]: RTCPeerConnection }>({});
+  const candidatesQueueRef = useRef<{ [socketId: string]: RTCIceCandidateInit[] }>({});
 
   // Participant details
   const myName = user?.name || guestName || 'Guest Participant';
@@ -94,8 +95,10 @@ export default function MeetingRoom({
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = stream;
       }
+      return stream;
     } catch (err) {
       console.warn('Media devices error:', err);
+      return null;
     }
   };
 
@@ -157,11 +160,19 @@ export default function MeetingRoom({
   };
 
   // Socket and WebRTC Signalling setup (runs when entering active call)
-  const handleJoinCall = () => {
+  const handleJoinCall = async () => {
     if (isGuest && !guestName.trim()) {
       notify('Please enter a display name to join', 'warn');
       return;
     }
+
+    // Ensure media stream is fully initialized before joining the socket room
+    const stream = await initMedia();
+    if (!stream) {
+      notify('Failed to access camera or microphone', 'warn');
+      return;
+    }
+
     setRoomState('active');
     notify(`Joined meeting room: ${meetingCode}`, 'success');
 
@@ -189,7 +200,18 @@ export default function MeetingRoom({
     socket.on('user-joined', ({ signal, callerId, callerName }) => {
       const pc = createPeerConnection(callerId, callerName, false, socket);
       pc.setRemoteDescription(new RTCSessionDescription(signal))
-        .then(() => pc.createAnswer())
+        .then(() => {
+          // Add queued candidates once remote description is set
+          const queue = candidatesQueueRef.current[callerId];
+          if (queue) {
+            queue.forEach(candidate => {
+              pc.addIceCandidate(new RTCIceCandidate(candidate))
+                .catch(err => console.error('Error adding queued candidate:', err));
+            });
+            delete candidatesQueueRef.current[callerId];
+          }
+          return pc.createAnswer();
+        })
         .then(answer => pc.setLocalDescription(answer))
         .then(() => {
           socket.emit('returning-signal', {
@@ -204,15 +226,31 @@ export default function MeetingRoom({
       const pc = pcsRef.current[id];
       if (pc) {
         pc.setRemoteDescription(new RTCSessionDescription(signal))
+          .then(() => {
+            // Add queued candidates once remote description is set
+            const queue = candidatesQueueRef.current[id];
+            if (queue) {
+              queue.forEach(candidate => {
+                pc.addIceCandidate(new RTCIceCandidate(candidate))
+                  .catch(err => console.error('Error adding queued candidate:', err));
+              });
+              delete candidatesQueueRef.current[id];
+            }
+          })
           .catch(err => console.error('Error setting remote answer:', err));
       }
     });
 
     socket.on('ice-candidate', ({ sender, candidate }) => {
       const pc = pcsRef.current[sender];
-      if (pc) {
+      if (pc && pc.remoteDescription) {
         pc.addIceCandidate(new RTCIceCandidate(candidate))
           .catch(err => console.error('Error adding ICE candidate:', err));
+      } else {
+        if (!candidatesQueueRef.current[sender]) {
+          candidatesQueueRef.current[sender] = [];
+        }
+        candidatesQueueRef.current[sender].push(candidate);
       }
     });
 
@@ -220,6 +258,9 @@ export default function MeetingRoom({
       if (pcsRef.current[socketId]) {
         pcsRef.current[socketId].close();
         delete pcsRef.current[socketId];
+      }
+      if (candidatesQueueRef.current[socketId]) {
+        delete candidatesQueueRef.current[socketId];
       }
       setPeers(prev => {
         const user = prev.find(p => p.socketId === socketId);
