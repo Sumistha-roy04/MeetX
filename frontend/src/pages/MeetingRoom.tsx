@@ -24,7 +24,9 @@ interface MeetingRoomProps {
 function RemoteVideo({ stream, className }: { stream: MediaStream; className?: string }) {
   const setVideoRef = (el: HTMLVideoElement | null) => {
     if (el && stream) {
-      el.srcObject = stream;
+      if (el.srcObject !== stream) {
+        el.srcObject = stream;
+      }
       el.play().catch(err => {
         console.warn("Autoplay failed, user gesture required or track loading:", err);
       });
@@ -68,6 +70,7 @@ export default function MeetingRoom({
   const socketRef = useRef<Socket | null>(null);
   const pcsRef = useRef<{ [socketId: string]: RTCPeerConnection }>({});
   const candidatesQueueRef = useRef<{ [socketId: string]: RTCIceCandidateInit[] }>({});
+  const remoteStreamsRef = useRef<{ [socketId: string]: MediaStream }>({});
 
   const setLocalVideoRef = (el: HTMLVideoElement | null) => {
     localVideoRef.current = el;
@@ -166,20 +169,24 @@ export default function MeetingRoom({
     };
 
     pc.ontrack = (event) => {
+      // Retrieve or initialize the single persistent MediaStream instance for this peer
+      if (!remoteStreamsRef.current[peerSocketId]) {
+        remoteStreamsRef.current[peerSocketId] = new MediaStream();
+      }
+      const remoteStream = remoteStreamsRef.current[peerSocketId];
+
+      // Add track if it's not already added
+      const trackExists = remoteStream.getTracks().some(t => t.id === event.track.id);
+      if (!trackExists) {
+        remoteStream.addTrack(event.track);
+      }
+
       setPeers(prev => {
         const existingPeer = prev.find(p => p.socketId === peerSocketId);
 
-        // Create a brand new MediaStream instance to force React reference detection
-        const existingTracks = existingPeer?.stream ? existingPeer.stream.getTracks() : [];
-        const hasTrack = existingTracks.some(t => t.id === event.track.id);
-        
-        const newStream = new MediaStream(existingTracks);
-        if (!hasTrack) {
-          newStream.addTrack(event.track);
-        }
-
         if (existingPeer) {
-          return prev.map(p => p.socketId === peerSocketId ? { ...p, stream: newStream } : p);
+          // Return new peer object reference but reuse the exact same remoteStream reference
+          return prev.map(p => p.socketId === peerSocketId ? { ...p, stream: remoteStream, trackCount: remoteStream.getTracks().length } : p);
         }
 
         return [
@@ -189,7 +196,7 @@ export default function MeetingRoom({
             userId: '',
             userName,
             handRaised: false,
-            stream: newStream
+            stream: remoteStream
           }
         ];
       });
