@@ -142,6 +142,10 @@ export default function MeetingRoom({
       });
     }
 
+    pc.oniceconnectionstatechange = () => {
+      console.log(`[WebRTC] ICE connection state for ${userName}:`, pc.iceConnectionState);
+    };
+
     pc.onicecandidate = (event) => {
       if (event.candidate) {
         socket.emit('ice-candidate', {
@@ -169,11 +173,11 @@ export default function MeetingRoom({
 
     if (isInitiator) {
       pc.createOffer()
-        .then(offer => pc.setLocalDescription(offer))
-        .then(() => {
+        .then(offer => pc.setLocalDescription(offer).then(() => offer))
+        .then(offer => {
           socket.emit('sending-signal', {
             userToSignal: peerSocketId,
-            signal: pc.localDescription,
+            signal: offer,
             callerId: socket.id,
             callerName: myName
           });
@@ -224,23 +228,23 @@ export default function MeetingRoom({
 
     socket.on('user-joined', ({ signal, callerId, callerName }) => {
       const pc = createPeerConnection(callerId, callerName, false, socket);
-      pc.setRemoteDescription(new RTCSessionDescription(signal))
+      pc.setRemoteDescription(signal)
         .then(() => {
           // Add queued candidates once remote description is set
           const queue = candidatesQueueRef.current[callerId];
           if (queue) {
             queue.forEach(candidate => {
-              pc.addIceCandidate(new RTCIceCandidate(candidate))
+              pc.addIceCandidate(candidate)
                 .catch(err => console.error('Error adding queued candidate:', err));
             });
             delete candidatesQueueRef.current[callerId];
           }
           return pc.createAnswer();
         })
-        .then(answer => pc.setLocalDescription(answer))
-        .then(() => {
+        .then(answer => pc.setLocalDescription(answer).then(() => answer))
+        .then(answer => {
           socket.emit('returning-signal', {
-            signal: pc.localDescription,
+            signal: answer,
             callerId
           });
         })
@@ -250,13 +254,13 @@ export default function MeetingRoom({
     socket.on('receiving-returned-signal', ({ signal, id }) => {
       const pc = pcsRef.current[id];
       if (pc) {
-        pc.setRemoteDescription(new RTCSessionDescription(signal))
+        pc.setRemoteDescription(signal)
           .then(() => {
             // Add queued candidates once remote description is set
             const queue = candidatesQueueRef.current[id];
             if (queue) {
               queue.forEach(candidate => {
-                pc.addIceCandidate(new RTCIceCandidate(candidate))
+                pc.addIceCandidate(candidate)
                   .catch(err => console.error('Error adding queued candidate:', err));
               });
               delete candidatesQueueRef.current[id];
@@ -269,7 +273,7 @@ export default function MeetingRoom({
     socket.on('ice-candidate', ({ sender, candidate }) => {
       const pc = pcsRef.current[sender];
       if (pc && pc.remoteDescription) {
-        pc.addIceCandidate(new RTCIceCandidate(candidate))
+        pc.addIceCandidate(candidate)
           .catch(err => console.error('Error adding ICE candidate:', err));
       } else {
         if (!candidatesQueueRef.current[sender]) {
