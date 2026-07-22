@@ -72,15 +72,19 @@ export default function MeetingRoom({
   const myName = user?.name || guestName || 'Guest Participant';
   const myId = user?.id || 'guest_' + Math.random().toString(36).substr(2, 5);
 
-  // Initialize preview stream
+  // Initialize preview stream on load/rejoin
   useEffect(() => {
-    if (roomState === 'preview' || roomState === 'active') {
+    if (roomState === 'preview') {
       initMedia();
-    } else {
+    } else if (roomState === 'left') {
       stopMedia();
     }
-    return () => stopMedia();
-  }, [roomState, camOn, micOn]);
+    return () => {
+      if (roomState !== 'active') {
+        stopMedia();
+      }
+    };
+  }, [roomState]);
 
   const initMedia = async () => {
     try {
@@ -320,13 +324,25 @@ export default function MeetingRoom({
   };
 
   const toggleMic = () => {
-    setMicOn(prev => !prev);
-    notify(micOn ? 'Microphone muted' : 'Microphone unmuted', 'info');
+    const nextState = !micOn;
+    setMicOn(nextState);
+    if (localStreamRef.current) {
+      localStreamRef.current.getAudioTracks().forEach(track => {
+        track.enabled = nextState;
+      });
+    }
+    notify(nextState ? 'Microphone unmuted' : 'Microphone muted', 'info');
   };
 
   const toggleCam = () => {
-    setCamOn(prev => !prev);
-    notify(camOn ? 'Camera turned off' : 'Camera turned on', 'info');
+    const nextState = !camOn;
+    setCamOn(nextState);
+    if (localStreamRef.current) {
+      localStreamRef.current.getVideoTracks().forEach(track => {
+        track.enabled = nextState;
+      });
+    }
+    notify(nextState ? 'Camera turned on' : 'Camera turned off', 'info');
   };
 
   const toggleHandRaise = () => {
