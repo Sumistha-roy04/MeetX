@@ -1,4 +1,5 @@
 const path = require('path');
+const fs = require('fs');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const http = require('http');
@@ -55,27 +56,52 @@ const initMail = async () => {
 };
 initMail();
 
-// Mock DB (In-memory stores)
-const users = [
-  {
-    id: 'u1',
-    name: 'Jane Doe',
-    email: 'jane@meetx.com',
-    password: '$2a$10$abcdefghijklmnopqrstuv', // hashed password for demo
-    company: 'MeetX Corp',
-    timezone: 'GMT+5:30',
-    theme: 'dark'
+// Local file persistence database for users
+const USERS_FILE = path.join(__dirname, 'users.json');
+
+const loadUsers = () => {
+  try {
+    if (fs.existsSync(USERS_FILE)) {
+      const data = fs.readFileSync(USERS_FILE, 'utf8');
+      return JSON.parse(data);
+    }
+  } catch (err) {
+    console.error('[DB] Failed to load users, returning default', err);
   }
-];
+  return [
+    {
+      id: 'u1',
+      name: 'Jane Doe',
+      email: 'jane@meetx.com',
+      password: '',
+      company: 'MeetX Corp',
+      timezone: 'GMT+5:30',
+      theme: 'dark'
+    }
+  ];
+};
+
+const saveUsers = (usersList) => {
+  try {
+    fs.writeFileSync(USERS_FILE, JSON.stringify(usersList, null, 2), 'utf8');
+  } catch (err) {
+    console.error('[DB] Failed to save users', err);
+  }
+};
+
+const users = loadUsers();
+
+// Setup default user password hash 'password123' if not set
+if (users[0] && !users[0].password) {
+  bcrypt.hash('password123', 10).then(hash => {
+    users[0].password = hash;
+    saveUsers(users);
+  });
+}
 
 const meetings = [];
 const activeRooms = {}; // roomId -> Set of socketIds
 const otps = {}; // email -> otp store
-
-// Setup default user password hash 'password123'
-bcrypt.hash('password123', 10).then(hash => {
-  users[0].password = hash;
-});
 
 // Authentication endpoints
 app.post('/api/auth/send-otp', async (req, res) => {
@@ -161,6 +187,7 @@ app.post('/api/auth/register-otp', async (req, res) => {
       theme: 'dark'
     };
     users.push(newUser);
+    saveUsers(users);
     const token = jwt.sign({ userId: newUser.id }, JWT_SECRET);
     res.json({ token, user: { id: newUser.id, name, email } });
   } catch (err) {
@@ -191,6 +218,7 @@ app.post('/api/auth/register', async (req, res) => {
       theme: 'dark'
     };
     users.push(newUser);
+    saveUsers(users);
     const token = jwt.sign({ userId: newUser.id }, JWT_SECRET);
     res.json({ token, user: { id: newUser.id, name, email } });
   } catch (err) {
