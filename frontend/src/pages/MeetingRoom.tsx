@@ -143,6 +143,14 @@ export default function MeetingRoom({
           ],
           username: 'openrelayproject',
           credential: 'openrelayproject'
+        },
+        {
+          urls: [
+            'turn:turn.anyfirewall.com:3478?transport=udp',
+            'turn:turn.anyfirewall.com:3478?transport=tcp'
+          ],
+          username: 'anyfirewall',
+          credential: 'anyfirewall'
         }
       ]
     });
