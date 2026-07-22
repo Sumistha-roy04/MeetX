@@ -182,7 +182,7 @@ app.post('/api/auth/send-otp', async (req, res) => {
           'content-type': 'application/json'
         },
         body: JSON.stringify({
-          sender: { name: 'MeetX Team', email: 'noreply@meetx.com' },
+          sender: { name: 'MeetX Team', email: process.env.SMTP_USER || 'sumistharoy45@gmail.com' },
           to: [{ email: email }],
           subject: 'MeetX Email Verification OTP Code',
           htmlContent: mailOptions.html
