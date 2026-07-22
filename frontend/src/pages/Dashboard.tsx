@@ -329,20 +329,74 @@ export default function Dashboard({ navigateTo, notify, user, theme }: Dashboard
                       <button
                         onClick={() => {
                           const htmlText = `<a href="${meetingLink}">${meetingLink}</a>`;
+                          let copied = false;
+                          
+                          // 1. Try modern clipboard write (HTML + Plain text)
                           try {
-                            const clipboardItem = new ClipboardItem({
-                              "text/plain": new Blob([meetingLink], { type: "text/plain" }),
-                              "text/html": new Blob([htmlText], { type: "text/html" })
-                            });
-                            navigator.clipboard.write([clipboardItem]).then(() => {
-                              notify('Clickable link copied!', 'success');
-                            }).catch(() => {
-                              navigator.clipboard.writeText(meetingLink);
-                              notify('Link copied to clipboard!', 'success');
-                            });
+                            if (navigator.clipboard && window.ClipboardItem) {
+                              const clipboardItem = new ClipboardItem({
+                                "text/plain": new Blob([meetingLink], { type: "text/plain" }),
+                                "text/html": new Blob([htmlText], { type: "text/html" })
+                              });
+                              navigator.clipboard.write([clipboardItem]).then(() => {
+                                notify('Clickable link copied!', 'success');
+                              }).catch(() => {
+                                // Fallback to writeText
+                                navigator.clipboard.writeText(meetingLink).then(() => {
+                                  notify('Link copied!', 'success');
+                                }).catch(() => {
+                                  // Fallback to legacy execCommand
+                                  executeFallbackCopy();
+                                });
+                              });
+                              copied = true;
+                            }
                           } catch (e) {
-                            navigator.clipboard.writeText(meetingLink);
-                            notify('Link copied to clipboard!', 'success');
+                            copied = false;
+                          }
+
+                          // 2. Try simple writeText if ClipboardItem failed/blocked
+                          if (!copied) {
+                            try {
+                              if (navigator.clipboard && navigator.clipboard.writeText) {
+                                navigator.clipboard.writeText(meetingLink).then(() => {
+                                  notify('Link copied!', 'success');
+                                }).catch(() => {
+                                  executeFallbackCopy();
+                                });
+                                copied = true;
+                              }
+                            } catch (e) {
+                              copied = false;
+                            }
+                          }
+
+                          // 3. Foolproof Legacy copy fallback (works in iframe without clipboard-write permission)
+                          function executeFallbackCopy() {
+                            try {
+                              const textArea = document.createElement("textarea");
+                              textArea.value = meetingLink;
+                              textArea.style.position = "fixed";
+                              textArea.style.top = "0";
+                              textArea.style.left = "0";
+                              textArea.style.opacity = "0";
+                              document.body.appendChild(textArea);
+                              textArea.focus();
+                              textArea.select();
+                              const success = document.execCommand('copy');
+                              document.body.removeChild(textArea);
+                              if (success) {
+                                notify('Link copied successfully!', 'success');
+                              } else {
+                                notify('Please select and copy the link text manually.', 'warn');
+                              }
+                            } catch (err) {
+                              notify('Copy failed. Please copy the link manually.', 'warn');
+                            }
+                          }
+                          
+                          if (!copied) {
+                            executeFallbackCopy();
                           }
                         }}
                         className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1.5 text-xs font-semibold transition-all shrink-0"
