@@ -112,7 +112,11 @@ export default function MeetingRoom({
   const createPeerConnection = (peerSocketId: string, userName: string, isInitiator: boolean, socket: any) => {
     const pc = new RTCPeerConnection({
       iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' }
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun2.l.google.com:19302' },
+        { urls: 'stun:stun3.l.google.com:19302' },
+        { urls: 'stun:stun4.l.google.com:19302' }
       ]
     });
 
@@ -136,7 +140,14 @@ export default function MeetingRoom({
     pc.ontrack = (event) => {
       setPeers(prev => prev.map(p => {
         if (p.socketId === peerSocketId) {
-          return { ...p, stream: event.streams[0] };
+          // Get the existing stream or create a new one
+          let remoteStream = p.stream;
+          if (!remoteStream) {
+            remoteStream = new MediaStream();
+          }
+          // Add the incoming track (audio or video) to the stream
+          remoteStream.addTrack(event.track);
+          return { ...p, stream: remoteStream };
         }
         return p;
       }));
