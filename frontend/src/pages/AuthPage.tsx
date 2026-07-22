@@ -138,16 +138,12 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
       if (res.ok) {
         setSentOtp(data.otp);
         setShowOtp(true);
-        notify(`OTP code sent! (Demo Code: ${data.otp})`, 'success');
+        notify('OTP code sent successfully to your email!', 'success');
       } else {
         notify(data.error || 'Failed to send OTP', 'warn');
       }
     } catch (err) {
-      // Mock Fallback
-      const mockOtp = Math.floor(100000 + Math.random() * 900000).toString();
-      setSentOtp(mockOtp);
-      setShowOtp(true);
-      notify(`OTP sent to ${email} (Demo Code: ${mockOtp})`, 'success');
+      notify('Connection error. Please check your network and try again.', 'warn');
     } finally {
       setLoading(false);
     }
@@ -178,23 +174,7 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
         notify(data.error || 'Invalid OTP code', 'warn');
       }
     } catch (err) {
-      // Mock verification fallback
-      if (otpCode === sentOtp) {
-        const mockUser = {
-          id: 'u_' + Math.random().toString(36).substr(2, 5),
-          name,
-          email,
-          company: 'MeetX Local Demo',
-          theme: 'dark'
-        };
-        localStorage.setItem('meetx_token', 'mock_verified_token');
-        localStorage.setItem('meetx_user', JSON.stringify(mockUser));
-        setUser(mockUser);
-        notify(`Registration verified! Welcome ${name}`, 'success');
-        navigateTo('dashboard');
-      } else {
-        notify('Incorrect OTP code verification', 'warn');
-      }
+      notify('Verification connection error. Please check your network and try again.', 'warn');
     } finally {
       setLoading(false);
     }
@@ -326,14 +306,7 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
             <p className={`text-xs text-center font-medium leading-relaxed ${theme === 'dark' ? 'text-slate-400' : 'text-slate-500'}`}>
               We generated a One-Time Verification code for <span className={`${theme === 'dark' ? 'text-white' : 'text-slate-900'} font-bold`}>{email}</span>. Please enter the 6-digit code below to create your password and register.
             </p>
-            {sentOtp && (
-              <div className={`p-3 border rounded-xl text-center ${
-                theme === 'dark' ? 'bg-purple-500/10 border-purple-500/30' : 'bg-purple-50 border-purple-100'
-              }`}>
-                <span className="text-[10px] uppercase font-extrabold tracking-wider text-purple-600 block mb-1">Verification OTP Code</span>
-                <span className={`text-lg font-black tracking-widest ${theme === 'dark' ? 'text-white' : 'text-slate-800'}`}>{sentOtp}</span>
-              </div>
-            )}
+
             <div className="relative">
               <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
                 <Lock className="h-5 w-5" />
