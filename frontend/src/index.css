@@ -69,3 +69,26 @@
 .animate-float {
   animation: float 6s ease-in-out infinite;
 }
+
+/* Emojis floating rise animation */
+@keyframes emoji-rise {
+  0% {
+    transform: translateY(0) scale(0.5);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+    transform: translateY(-20px) scale(1.1);
+  }
+  90% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-300px) scale(0.8);
+    opacity: 0;
+  }
+}
+
+.animate-emojiRise {
+  animation: emoji-rise 3s cubic-bezier(0.08, 0.82, 0.17, 1) forwards;
+}

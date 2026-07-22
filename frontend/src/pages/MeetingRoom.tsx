@@ -80,6 +80,9 @@ export default function MeetingRoom({
   const recognitionRef = useRef<any>(null);
   const captionsOnRef = useRef(false);
 
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [reactions, setReactions] = useState<{ id: string; userName: string; reaction: string; style: React.CSSProperties }[]>([]);
+
   const setLocalVideoRef = (el: HTMLVideoElement | null) => {
     localVideoRef.current = el;
     if (el && localStreamRef.current) {
@@ -364,6 +367,10 @@ export default function MeetingRoom({
         setActiveCaptions(prev => prev.filter(c => c.text !== text));
       }, 5000);
     });
+
+    socket.on('receive-reaction', ({ userName, reaction }) => {
+      triggerLocalReaction(userName, reaction);
+    });
   };
 
   const handleLeaveCall = () => {
@@ -575,6 +582,25 @@ export default function MeetingRoom({
       setActiveCaptions([]);
       notify('Captions turned off', 'info');
     }
+  };
+
+  const triggerLocalReaction = (userName: string, emoji: string) => {
+    const id = Math.random().toString();
+    const randomX = Math.floor(Math.random() * 50) + 25; // 25% to 75% screen width
+    const randomDuration = Math.random() * 1.5 + 2; // 2s to 3.5s animation duration
+    const style: React.CSSProperties = {
+      left: `${randomX}%`,
+      animationDuration: `${randomDuration}s`,
+    };
+    setReactions(prev => [...prev, { id, userName, reaction: emoji, style }]);
+    setTimeout(() => {
+      setReactions(prev => prev.filter(r => r.id !== id));
+    }, 4000);
+  };
+
+  const handleSendReaction = (emoji: string) => {
+    socketRef.current?.emit('send-reaction', emoji);
+    triggerLocalReaction(myName, emoji);
   };
 
   const renderParticipantVideo = (id: string, name: string, isLocal: boolean, stream: MediaStream | null, isCamOn: boolean, isMicOn: boolean, isHandRaised: boolean) => {
@@ -875,6 +901,42 @@ export default function MeetingRoom({
               )}
             </div>
 
+            {/* Floating Emoji Reactions Layer */}
+            <div className="absolute inset-0 pointer-events-none z-30 overflow-hidden">
+              {reactions.map((r) => (
+                <div
+                  key={r.id}
+                  style={r.style}
+                  className="absolute bottom-28 flex flex-col items-center gap-1 animate-emojiRise text-center select-none"
+                >
+                  <span className="text-4xl filter drop-shadow-md">{r.reaction}</span>
+                  <span className="px-1.5 py-0.5 rounded-md bg-black/80 text-[8px] font-bold text-white/90 uppercase tracking-wider backdrop-blur-sm truncate max-w-[80px]">
+                    {r.userName}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {/* Floating Emoji Selector Bar */}
+            {showEmojiPicker && (
+              <div className={`absolute bottom-24 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 p-2.5 rounded-2xl border shadow-2xl backdrop-blur-md ${
+                theme === 'dark' ? 'bg-slate-900/95 border-white/10' : 'bg-white/95 border-slate-200 shadow-xl'
+              }`}>
+                {['💖', '👍', '🎉', '👏', '😂', '😮', '😢', '🤔', '👎'].map(emoji => (
+                  <button
+                    key={emoji}
+                    onClick={() => {
+                      handleSendReaction(emoji);
+                      setShowEmojiPicker(false);
+                    }}
+                    className="w-10 h-10 flex items-center justify-center text-2xl hover:scale-125 transition-transform rounded-xl hover:bg-white/10 dark:hover:bg-slate-800"
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {/* Captions Overlay */}
             {activeCaptions.length > 0 && (
               <div className="absolute bottom-28 left-1/2 -translate-x-1/2 z-20 flex flex-col gap-2 items-center w-full max-w-xl px-4 pointer-events-none">
@@ -919,7 +981,13 @@ export default function MeetingRoom({
                     <Edit className="w-4 h-4" />
                   </button>
 
-
+                  <button
+                    onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+                    className={`p-2 rounded-xl border transition-all ${getBtnClass(showEmojiPicker, 'indigo')}`}
+                    title="Send emoji reaction"
+                  >
+                    <Smile className="w-4 h-4" />
+                  </button>
                 </div>
 
                 {/* Additional features that normally sit in center row on desktop, shown next to utility buttons on mobile */}
@@ -952,6 +1020,16 @@ export default function MeetingRoom({
                     title="Share Screen"
                   >
                     <Monitor className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+                    className={`p-2 rounded-xl border transition-all ${
+                      showEmojiPicker ? 'bg-purple-600 border-purple-500 text-white' : (theme === 'dark' ? 'border-white/5 bg-slate-800 hover:bg-slate-700 text-slate-400' : 'border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-600')
+                    }`}
+                    title="Send emoji reaction"
+                  >
+                    <Smile className="w-4 h-4" />
                   </button>
                 </div>
               </div>
@@ -1007,6 +1085,16 @@ export default function MeetingRoom({
                   title="Share Screen"
                 >
                   <Monitor className="w-5 h-5" />
+                </button>
+
+                <button
+                  onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+                  className={`hidden md:block p-3 rounded-2xl border transition-all ${
+                    showEmojiPicker ? 'bg-purple-600 border-purple-500 text-white' : (theme === 'dark' ? 'bg-slate-800 hover:bg-slate-700 border-white/5 text-slate-300' : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-655')
+                  }`}
+                  title="Send emoji reaction"
+                >
+                  <Smile className="w-5 h-5" />
                 </button>
 
                 <button
