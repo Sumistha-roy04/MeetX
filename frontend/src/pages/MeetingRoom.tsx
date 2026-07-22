@@ -79,12 +79,14 @@ export default function MeetingRoom({
     } else if (roomState === 'left') {
       stopMedia();
     }
-    return () => {
-      if (roomState !== 'active') {
-        stopMedia();
-      }
-    };
   }, [roomState]);
+
+  // Clean up media on unmount
+  useEffect(() => {
+    return () => {
+      stopMedia();
+    };
+  }, []);
 
   const initMedia = async () => {
     try {
