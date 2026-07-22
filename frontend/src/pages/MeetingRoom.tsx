@@ -139,7 +139,9 @@ export default function MeetingRoom({
           urls: [
             'turn:openrelay.metered.ca:80',
             'turn:openrelay.metered.ca:443',
-            'turn:openrelay.metered.ca:443?transport=tcp'
+            'turn:openrelay.metered.ca:443?transport=tcp',
+            'turns:openrelay.metered.ca:443',
+            'turns:openrelay.metered.ca:443?transport=tcp'
           ],
           username: 'openrelayproject',
           credential: 'openrelayproject'
@@ -147,7 +149,9 @@ export default function MeetingRoom({
         {
           urls: [
             'turn:turn.anyfirewall.com:3478?transport=udp',
-            'turn:turn.anyfirewall.com:3478?transport=tcp'
+            'turn:turn.anyfirewall.com:3478?transport=tcp',
+            'turns:turn.anyfirewall.com:443?transport=tcp',
+            'turns:turn.anyfirewall.com:443'
           ],
           username: 'anyfirewall',
           credential: 'anyfirewall'
