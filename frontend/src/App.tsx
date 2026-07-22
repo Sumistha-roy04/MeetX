@@ -48,6 +48,16 @@ export default function App() {
     const urlParams = new URLSearchParams(window.location.search);
     let roomParam = urlParams.get('room');
 
+    // Fallback: Check document.referrer for iframe parents (e.g. WordPress host page)
+    if (!roomParam && document.referrer) {
+      try {
+        const referrerUrl = new URL(document.referrer);
+        roomParam = referrerUrl.searchParams.get('room');
+      } catch (e) {
+        console.warn("Failed to parse referrer URL for room code:", e);
+      }
+    }
+
     const pathParts = window.location.pathname.split('/');
     const roomIndex = pathParts.indexOf('room');
     if (roomIndex !== -1 && pathParts[roomIndex + 1]) {
