@@ -22,17 +22,15 @@ interface MeetingRoomProps {
 }
 
 function RemoteVideo({ stream, className }: { stream: MediaStream; className?: string }) {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-
-  useEffect(() => {
-    if (videoRef.current && stream) {
-      videoRef.current.srcObject = stream;
+  const setVideoRef = (el: HTMLVideoElement | null) => {
+    if (el && stream) {
+      el.srcObject = stream;
     }
-  }, [stream]);
+  };
 
   return (
     <video
-      ref={videoRef}
+      ref={setVideoRef}
       autoPlay
       playsInline
       className={className}
@@ -67,6 +65,13 @@ export default function MeetingRoom({
   const socketRef = useRef<Socket | null>(null);
   const pcsRef = useRef<{ [socketId: string]: RTCPeerConnection }>({});
   const candidatesQueueRef = useRef<{ [socketId: string]: RTCIceCandidateInit[] }>({});
+
+  const setLocalVideoRef = (el: HTMLVideoElement | null) => {
+    localVideoRef.current = el;
+    if (el && localStreamRef.current) {
+      el.srcObject = localStreamRef.current;
+    }
+  };
 
   // Participant details
   const myName = user?.name || guestName || 'Guest Participant';
@@ -412,7 +417,7 @@ export default function MeetingRoom({
               }`}>
                 {camOn ? (
                   <video
-                    ref={localVideoRef}
+                    ref={setLocalVideoRef}
                     autoPlay
                     playsInline
                     muted
@@ -546,7 +551,7 @@ export default function MeetingRoom({
                 <div className={`relative aspect-video rounded-2xl overflow-hidden bg-slate-900 border group shadow-lg transition-all ${handRaised ? 'speaking-indicator' : 'border-white/5'}`}>
                   {camOn ? (
                     <video
-                      ref={localVideoRef}
+                      ref={setLocalVideoRef}
                       autoPlay
                       playsInline
                       muted
