@@ -22,20 +22,31 @@ interface MeetingRoomProps {
 }
 
 function RemoteVideo({ stream, className }: { stream: MediaStream; className?: string }) {
-  const setVideoRef = (el: HTMLVideoElement | null) => {
-    if (el && stream) {
-      if (el.srcObject !== stream) {
-        el.srcObject = stream;
-      }
-      el.play().catch(err => {
-        console.warn("Autoplay failed, user gesture required or track loading:", err);
-      });
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    if (!videoEl || !stream) return;
+
+    if (videoEl.srcObject !== stream) {
+      videoEl.srcObject = stream;
     }
-  };
+
+    let isSubscribed = true;
+    videoEl.play().catch(err => {
+      if (isSubscribed) {
+        console.warn("Autoplay failed, user gesture required or track loading:", err);
+      }
+    });
+
+    return () => {
+      isSubscribed = false;
+    };
+  }, [stream]);
 
   return (
     <video
-      ref={setVideoRef}
+      ref={videoRef}
       autoPlay
       playsInline
       className={className}
@@ -187,6 +198,21 @@ export default function MeetingRoom({
 
     pc.oniceconnectionstatechange = () => {
       console.log(`[WebRTC] ICE connection state for ${userName}:`, pc.iceConnectionState);
+      if (pc.iceConnectionState === 'failed') {
+        console.warn(`[WebRTC] ICE connection for ${userName} failed. Attempting ICE restart...`);
+        pc.restartIce();
+        pc.createOffer({ iceRestart: true })
+          .then(offer => pc.setLocalDescription(offer).then(() => offer))
+          .then(offer => {
+            socket.emit('sending-signal', {
+              userToSignal: peerSocketId,
+              signal: offer,
+              callerId: socket.id,
+              callerName: myName
+            });
+          })
+          .catch(err => console.error(`[WebRTC] ICE restart failed for ${userName}:`, err));
+      }
     };
 
     pc.onicecandidate = (event) => {
@@ -266,13 +292,32 @@ export default function MeetingRoom({
     setRoomState('active');
     notify(`Joined meeting room: ${meetingCode}`, 'success');
 
-    const socket = io('https://meetx-backend-k5px.onrender.com');
+    const socket = io('https://meetx-backend-k5px.onrender.com', {
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
+      timeout: 20000
+    });
     socketRef.current = socket;
 
-    socket.emit('join-room', {
-      roomId: meetingCode,
-      userId: myId,
-      userName: myName
+    socket.on('connect', () => {
+      console.log('[Socket] Connected/Reconnected with ID:', socket.id);
+      socket.emit('join-room', {
+        roomId: meetingCode,
+        userId: myId,
+        userName: myName
+      });
+    });
+
+    socket.on('disconnect', (reason) => {
+      console.warn('[Socket] Disconnected:', reason);
+      notify('Connection lost. Attempting to reconnect...', 'warn');
+    });
+
+    socket.on('connect_error', (error) => {
+      console.error('[Socket] Connection error:', error);
     });
 
     socket.on('all-users', (users: any) => {
@@ -707,6 +752,7 @@ export default function MeetingRoom({
             />
           ) : (
             <RemoteVideo
+              key={stream ? `${id}_${stream.getTracks().length}` : id}
               stream={stream!}
               className="absolute inset-0 w-full h-full object-cover scale-x-[-1]"
             />

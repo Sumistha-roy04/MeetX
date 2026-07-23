@@ -9,6 +9,10 @@ interface AuthPageProps {
   theme: 'dark' | 'light';
 }
 
+const API_BASE = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+  ? 'http://localhost:5000'
+  : 'https://meetx-backend-k5px.onrender.com';
+
 export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPageProps) {
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
@@ -129,7 +133,7 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
     setLoading(true);
 
     try {
-      const res = await fetch('https://meetx-backend-k5px.onrender.com/api/auth/send-otp', {
+      const res = await fetch(`${API_BASE}/api/auth/send-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email })
@@ -158,7 +162,7 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
     setLoading(true);
 
     try {
-      const res = await fetch('https://meetx-backend-k5px.onrender.com/api/auth/register-otp', {
+      const res = await fetch(`${API_BASE}/api/auth/register-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, email, password, otp: otpCode })
@@ -184,7 +188,7 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await fetch('https://meetx-backend-k5px.onrender.com/api/auth/login', {
+      const res = await fetch(`${API_BASE}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password })
