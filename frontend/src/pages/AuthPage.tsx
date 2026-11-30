@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Page, UserSession } from '../App';
 import { Mail, Lock, User, Github, Chrome, ShieldCheck, ArrowLeft } from 'lucide-react';
+import { BACKEND_URL } from '../lib/config';
 
 interface AuthPageProps {
   navigateTo: (page: Page) => void;
@@ -9,9 +10,7 @@ interface AuthPageProps {
   theme: 'dark' | 'light';
 }
 
-const API_BASE = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-  ? 'http://localhost:5000'
-  : 'https://meetx-backend-k5px.onrender.com';
+const API_BASE = BACKEND_URL;
 
 export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPageProps) {
   const [isLogin, setIsLogin] = useState(true);

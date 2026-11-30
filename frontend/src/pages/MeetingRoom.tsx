@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import ChatPanel from '../components/ChatPanel';
 import Whiteboard from '../components/Whiteboard';
+import { BACKEND_URL, fetchIceServers } from '../lib/config';
 
 interface MeetingRoomProps {
   meetingCode: string;
@@ -84,6 +85,7 @@ export default function MeetingRoom({
   const candidatesQueueRef = useRef<{ [socketId: string]: RTCIceCandidateInit[] }>({});
   const remoteStreamsRef = useRef<{ [socketId: string]: MediaStream }>({});
   const screenStreamRef = useRef<MediaStream | null>(null);
+  const iceServersRef = useRef<RTCIceServer[]>([]);
 
   // Captions Speech Recognition
   const [captionsOn, setCaptionsOn] = useState(false);
@@ -133,10 +135,28 @@ export default function MeetingRoom({
       if (localStreamRef.current) {
         stopMedia();
       }
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: camOn,
-        audio: micOn
-      });
+      // Always capture both camera and mic (if available) and just disable the
+      // tracks that are switched off. If we skipped the camera here, the call
+      // would have no video track and turning the camera on later would never
+      // reach the other people in the call.
+      let stream: MediaStream | null = null;
+      const attempts: MediaStreamConstraints[] = [
+        { video: true, audio: true },
+        { video: false, audio: true },
+        { video: true, audio: false }
+      ];
+      let lastError: unknown = null;
+      for (const constraints of attempts) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia(constraints);
+          break;
+        } catch (err) {
+          lastError = err;
+        }
+      }
+      if (!stream) throw lastError;
+      stream.getVideoTracks().forEach(track => { track.enabled = camOn; });
+      stream.getAudioTracks().forEach(track => { track.enabled = micOn; });
       localStreamRef.current = stream;
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = stream;
@@ -156,49 +176,44 @@ export default function MeetingRoom({
   };
 
   const createPeerConnection = (peerSocketId: string, userName: string, isInitiator: boolean, socket: any) => {
-    const pc = new RTCPeerConnection({
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
-        { urls: 'stun:stun2.l.google.com:19302' },
-        { urls: 'stun:stun3.l.google.com:19302' },
-        { urls: 'stun:stun4.l.google.com:19302' },
-        // Public TURN relay servers to bypass firewalls and symmetric NATs (mobile/public networks)
-        {
-          urls: [
-            'turn:openrelay.metered.ca:80',
-            'turn:openrelay.metered.ca:443',
-            'turn:openrelay.metered.ca:443?transport=tcp',
-            'turns:openrelay.metered.ca:443',
-            'turns:openrelay.metered.ca:443?transport=tcp'
-          ],
-          username: 'openrelayproject',
-          credential: 'openrelayproject'
-        },
-        {
-          urls: [
-            'turn:turn.anyfirewall.com:3478?transport=udp',
-            'turn:turn.anyfirewall.com:3478?transport=tcp',
-            'turns:turn.anyfirewall.com:443?transport=tcp',
-            'turns:turn.anyfirewall.com:443'
-          ],
-          username: 'anyfirewall',
-          credential: 'anyfirewall'
-        }
-      ]
-    });
+    // Close any stale connection to the same peer before creating a new one.
+    if (pcsRef.current[peerSocketId]) {
+      pcsRef.current[peerSocketId].close();
+    }
+
+    // STUN + TURN servers come from the backend (/api/ice-servers). Without a
+    // TURN relay, people on different networks connect but see no video.
+    const pc = new RTCPeerConnection({ iceServers: iceServersRef.current });
 
     pcsRef.current[peerSocketId] = pc;
 
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach(track => {
-        pc.addTrack(track, localStreamRef.current!);
+    const localStream = localStreamRef.current;
+    if (localStream) {
+      localStream.getTracks().forEach(track => {
+        pc.addTrack(track, localStream);
       });
+    }
+    // Make sure we can always receive audio and video, even if this device has
+    // no camera/mic (or permission was denied).
+    if (isInitiator) {
+      (['audio', 'video'] as const).forEach(kind => {
+        if (!localStream || localStream.getTracks().every(t => t.kind !== kind)) {
+          pc.addTransceiver(kind, { direction: 'recvonly' });
+        }
+      });
+    }
+    // If we are presenting, send the screen instead of the camera.
+    const screenTrack = screenStreamRef.current?.getVideoTracks()[0];
+    if (screenTrack) {
+      const videoSender = pc.getSenders().find(sender => sender.track?.kind === 'video');
+      videoSender?.replaceTrack(screenTrack).catch(err => console.warn(err));
     }
 
     pc.oniceconnectionstatechange = () => {
       console.log(`[WebRTC] ICE connection state for ${userName}:`, pc.iceConnectionState);
-      if (pc.iceConnectionState === 'failed') {
+      // Only the side that made the original offer restarts ICE, so both sides
+      // don't send competing offers at the same time.
+      if (pc.iceConnectionState === 'failed' && isInitiator && pcsRef.current[peerSocketId] === pc) {
         console.warn(`[WebRTC] ICE connection for ${userName} failed. Attempting ICE restart...`);
         pc.restartIce();
         pc.createOffer({ iceRestart: true })
@@ -225,8 +240,11 @@ export default function MeetingRoom({
     };
 
     pc.ontrack = (event) => {
-      // Retrieve or initialize the single persistent MediaStream instance for this peer
-      if (!remoteStreamsRef.current[peerSocketId]) {
+      // Use the browser's stream for this peer when it gives one, otherwise
+      // collect the tracks into a single MediaStream ourselves.
+      if (event.streams[0]) {
+        remoteStreamsRef.current[peerSocketId] = event.streams[0];
+      } else if (!remoteStreamsRef.current[peerSocketId]) {
         remoteStreamsRef.current[peerSocketId] = new MediaStream();
       }
       const remoteStream = remoteStreamsRef.current[peerSocketId];
@@ -282,17 +300,18 @@ export default function MeetingRoom({
       return;
     }
 
-    // Ensure media stream is fully initialized before joining the socket room
-    const stream = await initMedia();
+    // Ensure media stream is fully initialized before joining the socket room.
+    // Without a camera/mic we still join so the user can see and hear others.
+    const [stream, iceServers] = await Promise.all([initMedia(), fetchIceServers()]);
+    iceServersRef.current = iceServers;
     if (!stream) {
-      notify('Failed to access camera or microphone', 'warn');
-      return;
+      notify('No camera or microphone access. You can still watch and listen.', 'warn');
     }
 
     setRoomState('active');
     notify(`Joined meeting room: ${meetingCode}`, 'success');
 
-    const socket = io('https://meetx-backend-k5px.onrender.com', {
+    const socket = io(BACKEND_URL, {
       transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionAttempts: Infinity,
@@ -304,6 +323,13 @@ export default function MeetingRoom({
 
     socket.on('connect', () => {
       console.log('[Socket] Connected/Reconnected with ID:', socket.id);
+      // After a reconnect we get a new socket id, so the old peer connections
+      // are useless. Drop them; everyone reconnects through 'all-users'.
+      Object.values(pcsRef.current).forEach(pc => pc.close());
+      pcsRef.current = {};
+      candidatesQueueRef.current = {};
+      remoteStreamsRef.current = {};
+      setPeers([]);
       socket.emit('join-room', {
         roomId: meetingCode,
         userId: myId,
@@ -328,12 +354,19 @@ export default function MeetingRoom({
     });
 
     socket.on('user-connected', ({ socketId, userId, userName }) => {
-      setPeers(prev => [...prev, { socketId, userId, userName, handRaised: false }]);
+      setPeers(prev => prev.some(p => p.socketId === socketId)
+        ? prev
+        : [...prev, { socketId, userId, userName, handRaised: false }]);
       notify(`${userName} joined the meeting`, 'info');
     });
 
     socket.on('user-joined', ({ signal, callerId, callerName }) => {
-      const pc = createPeerConnection(callerId, callerName, false, socket);
+      // Reuse the existing connection for renegotiation / ICE restarts instead
+      // of throwing it away and losing the remote video.
+      const existing = pcsRef.current[callerId];
+      const pc = existing && existing.connectionState !== 'closed'
+        ? existing
+        : createPeerConnection(callerId, callerName, false, socket);
       pc.setRemoteDescription(signal)
         .then(() => {
           // Add queued candidates once remote description is set
@@ -397,6 +430,7 @@ export default function MeetingRoom({
       if (candidatesQueueRef.current[socketId]) {
         delete candidatesQueueRef.current[socketId];
       }
+      delete remoteStreamsRef.current[socketId];
       setPeers(prev => {
         const user = prev.find(p => p.socketId === socketId);
         if (user) {
@@ -453,6 +487,8 @@ export default function MeetingRoom({
       pcsRef.current[socketId].close();
     });
     pcsRef.current = {};
+    candidatesQueueRef.current = {};
+    remoteStreamsRef.current = {};
 
     setPeers([]);
     stopMedia();
@@ -754,7 +790,7 @@ export default function MeetingRoom({
             <RemoteVideo
               key={stream ? `${id}_${stream.getTracks().length}` : id}
               stream={stream!}
-              className="absolute inset-0 w-full h-full object-cover scale-x-[-1]"
+              className="absolute inset-0 w-full h-full object-cover"
             />
           )
         ) : (
