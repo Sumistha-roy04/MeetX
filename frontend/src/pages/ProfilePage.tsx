@@ -3,7 +3,7 @@ import { Page, UserSession } from '../App';
 import { 
   User, Shield, CreditCard, Bell, HelpCircle, LogOut, ArrowLeft, Search, Camera, 
   Key, ToggleLeft, ToggleRight, Laptop, Smartphone, Monitor, ChevronRight, Edit2, Plus, 
-  Trash2, Download, ExternalLink
+  Trash2, Download
 } from 'lucide-react';
 
 interface ProfilePageProps {
@@ -258,14 +258,6 @@ export default function ProfilePage({ user, setUser, notify, navigateTo, theme }
                 </div>
 
               </form>
-
-              {/* Workspace bottom helper */}
-              <div className="text-center pt-2">
-                <button onClick={() => navigateTo('admin')} className="text-[10px] font-bold text-blue-500 hover:underline flex items-center gap-1 mx-auto">
-                  <span>Looking for workspace settings? Go to Admin Console</span>
-                  <ExternalLink className="w-3 h-3" />
-                </button>
-              </div>
 
             </div>
           )}
