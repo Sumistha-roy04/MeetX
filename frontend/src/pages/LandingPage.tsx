@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Page, UserSession } from '../App';
 import { Video, ChevronDown, Keyboard, Link as LinkIcon, Plus, Calendar, ArrowLeft, ArrowRight, X, Clipboard, ExternalLink } from 'lucide-react';
+import { buildMeetingLink } from '../lib/config';
 
 interface LandingPageProps {
   navigateTo: (page: Page, meetingCode?: string) => void;
@@ -71,7 +72,7 @@ export default function LandingPage({ navigateTo, notify, theme, user }: Landing
   };
 
   const handleCopyLink = () => {
-    navigator.clipboard.writeText(`${window.location.origin}/room/${laterCode}`);
+    navigator.clipboard.writeText(buildMeetingLink(laterCode));
     notify('Copied meeting link to clipboard!', 'success');
   };
 
@@ -311,9 +312,7 @@ export default function LandingPage({ navigateTo, notify, theme, user }: Landing
               Copy this link and send it to people you want to meet with. Be sure to save it so you can use it later.
             </p>
             {(() => {
-              const meetingLink = window.location.origin.includes('localhost')
-                ? `${window.location.origin}/?room=${laterCode}`
-                : `https://meet.pi2.in/meetx/?room=${laterCode}`;
+              const meetingLink = buildMeetingLink(laterCode);
               return (
                 <div className="space-y-4">
                   <div className="p-3 bg-slate-950 border border-white/5 rounded-xl text-center space-y-1">

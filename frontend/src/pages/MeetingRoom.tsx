@@ -4,11 +4,11 @@ import { Socket, io } from 'socket.io-client';
 import {
   Mic, MicOff, Video as VideoIcon, VideoOff, PhoneOff, MessageSquare,
   Edit, HelpCircle, Monitor, Users, Smile, Hand, Play, RotateCcw, Home, MessageSquareQuote, CheckCircle, ShieldCheck, ArrowLeft,
-  Pin, PinOff, Clipboard
+  Pin, PinOff, Clipboard, Maximize, Minimize
 } from 'lucide-react';
 import ChatPanel from '../components/ChatPanel';
 import Whiteboard from '../components/Whiteboard';
-import { BACKEND_URL, fetchIceServers } from '../lib/config';
+import { BACKEND_URL, fetchIceServers, buildMeetingLink } from '../lib/config';
 
 interface MeetingRoomProps {
   meetingCode: string;
@@ -71,10 +71,14 @@ export default function MeetingRoom({
   const [roomState, setRoomState] = useState<'preview' | 'active' | 'left'>('preview');
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
+  // Refs mirror the state so socket handlers always read the latest value.
+  const camOnRef = useRef(true);
+  const micOnRef = useRef(true);
+  const [fullscreenId, setFullscreenId] = useState<string | null>(null);
   const [presenting, setPresenting] = useState(false);
   const [handRaised, setHandRaised] = useState(false);
   const [activeTab, setActiveTab] = useState<'none' | 'chat' | 'whiteboard'>('none');
-  const [peers, setPeers] = useState<{ socketId: string; userId: string; userName: string; handRaised: boolean; stream?: MediaStream }[]>([]);
+  const [peers, setPeers] = useState<{ socketId: string; userId: string; userName: string; handRaised: boolean; stream?: MediaStream; camOn?: boolean; micOn?: boolean }[]>([]);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   
   // Audio/Video elements
@@ -140,10 +144,14 @@ export default function MeetingRoom({
       // would have no video track and turning the camera on later would never
       // reach the other people in the call.
       let stream: MediaStream | null = null;
+      // 720p/30fps with echo cancellation keeps calls sharp without
+      // overloading the upload when several people are in the room.
+      const video: MediaTrackConstraints = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
+      const audio: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
       const attempts: MediaStreamConstraints[] = [
-        { video: true, audio: true },
-        { video: false, audio: true },
-        { video: true, audio: false }
+        { video, audio },
+        { video: false, audio },
+        { video, audio: false }
       ];
       let lastError: unknown = null;
       for (const constraints of attempts) {
@@ -202,6 +210,17 @@ export default function MeetingRoom({
         }
       });
     }
+    // Cap video bitrate per person so a call with several people stays smooth
+    // instead of lagging on a normal home or mobile upload.
+    pc.getSenders().forEach(sender => {
+      if (sender.track?.kind !== 'video') return;
+      const params = sender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+      params.encodings[0].maxBitrate = 1_200_000;
+      params.degradationPreference = 'maintain-framerate';
+      sender.setParameters(params).catch(() => { /* not supported before negotiation in some browsers */ });
+    });
+
     // If we are presenting, send the screen instead of the camera.
     const screenTrack = screenStreamRef.current?.getVideoTracks()[0];
     if (screenTrack) {
@@ -295,9 +314,12 @@ export default function MeetingRoom({
 
   // Socket and WebRTC Signalling setup (runs when entering active call)
   const handleJoinCall = async () => {
-    if (isGuest && !guestName.trim()) {
+    if (!user && !guestName.trim()) {
       notify('Please enter a display name to join', 'warn');
       return;
+    }
+    if (!user) {
+      try { localStorage.setItem('meetx_guest_name', guestName.trim()); } catch { /* ignore */ }
     }
 
     // Ensure media stream is fully initialized before joining the socket room.
@@ -335,6 +357,7 @@ export default function MeetingRoom({
         userId: myId,
         userName: myName
       });
+      socket.emit('media-state', { camOn: camOnRef.current, micOn: micOnRef.current });
     });
 
     socket.on('disconnect', (reason) => {
@@ -357,6 +380,8 @@ export default function MeetingRoom({
       setPeers(prev => prev.some(p => p.socketId === socketId)
         ? prev
         : [...prev, { socketId, userId, userName, handRaised: false }]);
+      // Let the newcomer know our current camera/mic state.
+      socket.emit('media-state', { camOn: camOnRef.current, micOn: micOnRef.current });
       notify(`${userName} joined the meeting`, 'info');
     });
 
@@ -440,6 +465,12 @@ export default function MeetingRoom({
       });
     });
 
+    // Tell everyone whether our camera and mic are on, so they can show an
+    // avatar / muted icon instead of a black tile.
+    socket.on('media-state', ({ socketId, camOn: peerCam, micOn: peerMic }) => {
+      setPeers(prev => prev.map(p => p.socketId === socketId ? { ...p, camOn: peerCam, micOn: peerMic } : p));
+    });
+
     socket.on('user-hand-toggled', ({ socketId, isRaised }) => {
       setPeers(prev => prev.map(p => p.socketId === socketId ? { ...p, handRaised: isRaised } : p));
     });
@@ -503,6 +534,8 @@ export default function MeetingRoom({
   const toggleMic = () => {
     const nextState = !micOn;
     setMicOn(nextState);
+    micOnRef.current = nextState;
+    socketRef.current?.emit('media-state', { camOn: camOnRef.current, micOn: nextState });
     if (localStreamRef.current) {
       localStreamRef.current.getAudioTracks().forEach(track => {
         track.enabled = nextState;
@@ -514,6 +547,8 @@ export default function MeetingRoom({
   const toggleCam = () => {
     const nextState = !camOn;
     setCamOn(nextState);
+    camOnRef.current = nextState;
+    socketRef.current?.emit('media-state', { camOn: nextState, micOn: micOnRef.current });
     if (localStreamRef.current) {
       localStreamRef.current.getVideoTracks().forEach(track => {
         track.enabled = nextState;
@@ -775,7 +810,11 @@ export default function MeetingRoom({
   const renderParticipantVideo = (id: string, name: string, isLocal: boolean, stream: MediaStream | null, isCamOn: boolean, isMicOn: boolean, isHandRaised: boolean) => {
     const isPinned = pinnedId === id;
     return (
-      <div className={`relative w-full h-full rounded-2xl overflow-hidden bg-slate-900 border group shadow-lg transition-all ${isHandRaised ? 'speaking-indicator' : 'border-white/5'}`}>
+      <div
+        data-tile-id={id}
+        onDoubleClick={() => setPinnedId(isPinned ? null : id)}
+        className={`relative w-full h-full rounded-2xl overflow-hidden bg-slate-900 border group shadow-lg transition-all ${isHandRaised ? 'speaking-indicator' : 'border-white/5'}`}
+      >
         {/* Stream Video or Avatar */}
         {isCamOn && (stream || isLocal) ? (
           isLocal ? (
@@ -822,9 +861,36 @@ export default function MeetingRoom({
         >
           {isPinned ? <PinOff className="w-3.5 h-3.5 text-purple-400" /> : <Pin className="w-3.5 h-3.5" />}
         </button>
+
+        {/* Fullscreen button: makes this person's video fill the screen */}
+        <button
+          onClick={(e) => { e.stopPropagation(); toggleTileFullscreen(id); }}
+          className={`absolute top-3 left-12 p-1.5 rounded-lg bg-black/60 text-white transition-all hover:bg-black/80 ${fullscreenId === id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+          title={fullscreenId === id ? 'Exit full screen' : 'Full screen'}
+        >
+          {fullscreenId === id ? <Minimize className="w-3.5 h-3.5" /> : <Maximize className="w-3.5 h-3.5" />}
+        </button>
       </div>
     );
   };
+
+  const toggleTileFullscreen = (id: string) => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+      return;
+    }
+    const tile = document.querySelector<HTMLElement>(`[data-tile-id="${CSS.escape(id)}"]`);
+    tile?.requestFullscreen?.().catch(err => console.warn('Fullscreen failed:', err));
+  };
+
+  useEffect(() => {
+    const onChange = () => {
+      const el = document.fullscreenElement as HTMLElement | null;
+      setFullscreenId(el?.dataset.tileId ?? null);
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
 
   const renderScreenShareTemplate = () => {
     const isPinned = pinnedId === 'screenshare';
@@ -978,8 +1044,10 @@ export default function MeetingRoom({
                     <input
                       type="text"
                       placeholder="Enter guest name"
+                      autoFocus
                       value={guestName}
                       onChange={(e) => { setGuestName(e.target.value); setIsGuest(true); }}
+                      onKeyDown={(e) => { if (e.key === 'Enter') handleJoinCall(); }}
                       className={`w-full px-4 py-2.5 rounded-xl border text-sm font-semibold outline-none focus:ring-2 focus:ring-purple-500/50 ${
                         theme === 'dark' ? 'border-slate-800 bg-slate-950 text-white' : 'border-slate-200 bg-slate-50 text-slate-900'
                       }`}
@@ -1046,7 +1114,7 @@ export default function MeetingRoom({
                     {pinnedId === 'screenshare' && renderScreenShareTemplate()}
                     {pinnedId !== 'local' && pinnedId !== 'screenshare' && (() => {
                       const peer = peers.find(p => p.socketId === pinnedId);
-                      return peer ? renderParticipantVideo(peer.socketId, peer.userName, false, peer.stream || null, true, true, peer.handRaised) : null;
+                      return peer ? renderParticipantVideo(peer.socketId, peer.userName, false, peer.stream || null, peer.camOn !== false, peer.micOn !== false, peer.handRaised) : null;
                     })()}
                   </div>
 
@@ -1059,7 +1127,7 @@ export default function MeetingRoom({
                     )}
                     {peers.map(peer => pinnedId !== peer.socketId && (
                       <div key={peer.socketId} className="w-40 sm:w-48 aspect-video flex-shrink-0">
-                        {renderParticipantVideo(peer.socketId, peer.userName, false, peer.stream || null, true, true, peer.handRaised)}
+                        {renderParticipantVideo(peer.socketId, peer.userName, false, peer.stream || null, peer.camOn !== false, peer.micOn !== false, peer.handRaised)}
                       </div>
                     ))}
                     {presenting && pinnedId !== 'screenshare' && (
@@ -1079,7 +1147,7 @@ export default function MeetingRoom({
                   {/* Remote participants */}
                   {peers.map(peer => (
                     <div key={peer.socketId} className="aspect-video">
-                      {renderParticipantVideo(peer.socketId, peer.userName, false, peer.stream || null, true, true, peer.handRaised)}
+                      {renderParticipantVideo(peer.socketId, peer.userName, false, peer.stream || null, peer.camOn !== false, peer.micOn !== false, peer.handRaised)}
                     </div>
                   ))}
                   {/* Screen share */}
@@ -1151,9 +1219,7 @@ export default function MeetingRoom({
                 <span className="font-bold tracking-wider">{meetingCode}</span>
                 <button
                   onClick={() => {
-                    const meetingLink = window.location.origin.includes('localhost')
-                      ? `${window.location.origin}/?room=${meetingCode}`
-                      : `https://meet.pi2.in/meetx/?room=${meetingCode}`;
+                    const meetingLink = buildMeetingLink(meetingCode);
                     
                     const htmlText = `<a href="${meetingLink}">${meetingLink}</a>`;
                     let copied = false;

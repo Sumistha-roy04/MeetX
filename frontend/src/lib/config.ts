@@ -26,3 +26,10 @@ export async function fetchIceServers(): Promise<RTCIceServer[]> {
   }
   return FALLBACK_ICE_SERVERS;
 }
+
+// Public link people click to open a meeting. Always points at this site,
+// so a shared link opens MeetX directly. Override with VITE_PUBLIC_URL if needed.
+export function buildMeetingLink(code: string): string {
+  const base = ((import.meta.env.VITE_PUBLIC_URL as string | undefined) || window.location.origin).replace(/\/$/, '');
+  return `${base}/?room=${encodeURIComponent(code)}`;
+}
