@@ -11,6 +11,7 @@ import HelpPage from './pages/HelpPage';
 import SecurityPage from './pages/SecurityPage';
 import SupportChatbot from './components/SupportChatbot';
 import { Sun, Moon, LogOut, User, LayoutDashboard, Settings, Video } from 'lucide-react';
+import { BACKEND_URL } from './lib/config';
 
 export type Page = 'landing' | 'auth' | 'dashboard' | 'meeting' | 'admin' | 'profile' | 'privacy' | 'terms' | 'help' | 'security';
 
@@ -80,9 +81,26 @@ export default function App() {
     } else {
       html.classList.remove('dark');
     }
-    if (savedUser && savedToken && !roomParam) {
-      setUser(JSON.parse(savedUser));
-      setCurrentPage('dashboard');
+    if (savedUser && savedToken) {
+      try {
+        setUser(JSON.parse(savedUser));
+        if (!roomParam) setCurrentPage('dashboard');
+      } catch { /* ignore broken saved data */ }
+      // Check the saved session with the server; sign out if it expired or is invalid.
+      fetch(`${BACKEND_URL}/api/auth/me`, { headers: { Authorization: `Bearer ${savedToken}` } })
+        .then(async res => {
+          if (res.status === 401) {
+            localStorage.removeItem('meetx_user');
+            localStorage.removeItem('meetx_token');
+            setUser(null);
+            if (!roomParam) setCurrentPage('auth');
+          } else if (res.ok) {
+            const data = await res.json();
+            setUser(data.user);
+            localStorage.setItem('meetx_user', JSON.stringify(data.user));
+          }
+        })
+        .catch(() => { /* offline or server asleep: keep the saved session */ });
     }
   }, []);
 

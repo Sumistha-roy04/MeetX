@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Page, UserSession } from '../App';
-import { Mail, Lock, User, Github, Chrome, ShieldCheck, ArrowLeft } from 'lucide-react';
+import { Mail, Lock, User, ShieldCheck, ArrowLeft } from 'lucide-react';
 import { BACKEND_URL } from '../lib/config';
 
 interface AuthPageProps {
@@ -25,11 +25,16 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
   const [showOtp, setShowOtp] = useState(false);
   // Email OTP verification is switched on by the server (OTP_ENABLED=true on the backend).
   const [otpEnabled, setOtpEnabled] = useState(false);
+  const [googleClientId, setGoogleClientId] = useState<string | null>(null);
 
   React.useEffect(() => {
     fetch(`${API_BASE}/api/auth/config`)
       .then(res => (res.ok ? res.json() : null))
-      .then(cfg => { if (cfg) setOtpEnabled(!!cfg.otpEnabled); })
+      .then(cfg => {
+        if (!cfg) return;
+        setOtpEnabled(!!cfg.otpEnabled);
+        setGoogleClientId(cfg.googleClientId || null);
+      })
       .catch(() => { /* keep the default: sign up without OTP */ });
   }, []);
   const [otpCode, setOtpCode] = useState('');
@@ -40,88 +45,58 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
     return val.length >= 8 && isAlphanumeric;
   };
 
-  React.useEffect(() => {
-    const initGoogleGSI = () => {
-      try {
-        // @ts-ignore
-        window.google?.accounts.id.initialize({
-          client_id: "870634685089-qf7p7g3fphn2v74a2vsq17v60h1cllqg.apps.googleusercontent.com",
-          callback: handleGoogleCredentialResponse,
-          auto_select: false,
-          cancel_on_tap_outside: true
-        });
-        
-        // @ts-ignore
-        const btnElement = document.getElementById("google-signin-btn");
-        if (btnElement) {
-          // @ts-ignore
-          window.google?.accounts.id.renderButton(
-            btnElement,
-            { theme: "dark", size: "large", width: 180, text: "signin_with" }
-          );
-        }
-      } catch (err) {
-        console.warn("Google initialization warning", err);
-      }
-    };
-
-    // @ts-ignore
-    if (window.google?.accounts?.id) {
-      initGoogleGSI();
-    } else {
-      const timer = setTimeout(() => {
-        // @ts-ignore
-        if (window.google?.accounts?.id) {
-          initGoogleGSI();
-        }
-      }, 800);
-      return () => clearTimeout(timer);
-    }
-  }, []);
-
-  const handleGoogleCredentialResponse = (response: any) => {
+  // Google sign-in: the Google button gives us an ID token ("credential"),
+  // which the backend verifies with Google before creating a session.
+  const handleGoogleCredentialResponse = async (response: { credential?: string }) => {
+    if (!response.credential) return;
+    setLoading(true);
     try {
-      const jwtToken = response.credential;
-      const base64Url = jwtToken.split('.')[1];
-      const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-      const jsonPayload = decodeURIComponent(window.atob(base64).split('').map(function(c) {
-          return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-      }).join(''));
-
-      const googleUser = JSON.parse(jsonPayload);
-      
-      const userSession: UserSession = {
-        id: googleUser.sub || 'g_' + Math.random().toString(36).substr(2, 9),
-        name: googleUser.name || 'Google User',
-        email: googleUser.email,
-        company: 'Google Workspace',
-        theme: 'dark'
-      };
-
-      localStorage.setItem('meetx_token', jwtToken);
-      localStorage.setItem('meetx_user', JSON.stringify(userSession));
-      setUser(userSession);
-      notify(`Welcome ${userSession.name}!`, 'success');
-      navigateTo('dashboard');
-    } catch (e) {
-      notify('Decoding Google token failed', 'warn');
+      const res = await fetch(`${API_BASE}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: response.credential })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        localStorage.setItem('meetx_token', data.token);
+        localStorage.setItem('meetx_user', JSON.stringify(data.user));
+        setUser(data.user);
+        notify(`Welcome ${data.user.name}!`, 'success');
+        navigateTo('dashboard');
+      } else {
+        notify(data.error || 'Google sign-in failed', 'warn');
+      }
+    } catch {
+      notify('Connection error. Please try again.', 'warn');
+    } finally {
+      setLoading(false);
     }
   };
 
-  const handleGoogleDemoLogin = () => {
-    const mockUser: UserSession = {
-      id: 'g_demo123',
-      name: 'Elena Rodriguez',
-      email: 'elena.rodriguez@gmail.com',
-      company: 'Google Inc.',
-      theme: 'dark'
-    };
-    localStorage.setItem('meetx_token', 'google_demo_token');
-    localStorage.setItem('meetx_user', JSON.stringify(mockUser));
-    setUser(mockUser);
-    notify('Successfully signed in via Google Account', 'success');
-    navigateTo('dashboard');
-  };
+  // Draw the official Google button once we know the client ID and the Google script has loaded.
+  React.useEffect(() => {
+    if (!googleClientId || showOtp) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      const gsi = (window as any).google?.accounts?.id;
+      const el = document.getElementById('google-signin-btn');
+      if (!gsi || !el) {
+        if (++tries > 40) clearInterval(timer);
+        return;
+      }
+      clearInterval(timer);
+      gsi.initialize({ client_id: googleClientId, callback: handleGoogleCredentialResponse, cancel_on_tap_outside: true });
+      el.innerHTML = '';
+      gsi.renderButton(el, {
+        theme: theme === 'dark' ? 'filled_black' : 'outline',
+        size: 'large',
+        shape: 'pill',
+        text: isLogin ? 'signin_with' : 'signup_with',
+        width: 320
+      });
+    }, 250);
+    return () => clearInterval(timer);
+  }, [googleClientId, isLogin, showOtp, theme]);
 
   // Direct sign-up, used while OTP verification is turned off on the server.
   const registerWithoutOtp = async () => {
@@ -495,6 +470,17 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
               </button>
             </div>
           </form>
+        )}
+
+        {!showOtp && googleClientId && (
+          <div className="mt-6 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className={`flex-1 h-px ${theme === 'dark' ? 'bg-slate-800' : 'bg-slate-200'}`} />
+              <span className={`text-[10px] font-bold uppercase tracking-wider ${theme === 'dark' ? 'text-slate-500' : 'text-slate-400'}`}>or</span>
+              <div className={`flex-1 h-px ${theme === 'dark' ? 'bg-slate-800' : 'bg-slate-200'}`} />
+            </div>
+            <div id="google-signin-btn" className="flex justify-center min-h-[44px]" />
+          </div>
         )}
 
       </div>
