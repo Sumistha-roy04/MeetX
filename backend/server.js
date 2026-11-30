@@ -8,6 +8,7 @@ const cors = require('cors');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const nodemailer = require('nodemailer');
+const { getIceServers, hasTurn } = require('./iceServers');
 
 const app = express();
 app.use(cors());
@@ -347,6 +348,14 @@ app.get('/api/meetings/:id/summary', (req, res) => {
   });
 });
 
+// STUN + TURN servers for WebRTC. TURN is what lets people on different
+// networks (mobile data, college Wi-Fi) actually see each other.
+app.get('/api/ice-servers', async (req, res) => {
+  const iceServers = await getIceServers();
+  res.set('Cache-Control', 'no-store');
+  res.json({ iceServers, turn: hasTurn(iceServers) });
+});
+
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
@@ -481,6 +490,10 @@ io.on('connection', (socket) => {
 });
 
 const PORT = process.env.PORT || 5000;
-server.listen(PORT, () => {
+server.listen(PORT, async () => {
   console.log(`MeetX signaling server running on port ${PORT}`);
+  const iceServers = await getIceServers();
+  if (!hasTurn(iceServers)) {
+    console.warn('[ICE] No TURN server configured. Calls between different networks may show no video. See backend/.env.example.');
+  }
 });
