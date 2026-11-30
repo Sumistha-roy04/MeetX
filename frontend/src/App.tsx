@@ -3,7 +3,6 @@ import LandingPage from './pages/LandingPage';
 import Dashboard from './pages/Dashboard';
 import MeetingRoom from './pages/MeetingRoom';
 import AuthPage from './pages/AuthPage';
-import AdminDashboard from './pages/AdminDashboard';
 import ProfilePage from './pages/ProfilePage';
 import PrivacyPage from './pages/PrivacyPage';
 import TermsPage from './pages/TermsPage';
@@ -13,7 +12,7 @@ import SupportChatbot from './components/SupportChatbot';
 import { Sun, Moon, LogOut, User, LayoutDashboard, Settings, Video } from 'lucide-react';
 import { BACKEND_URL } from './lib/config';
 
-export type Page = 'landing' | 'auth' | 'dashboard' | 'meeting' | 'admin' | 'profile' | 'privacy' | 'terms' | 'help' | 'security';
+export type Page = 'landing' | 'auth' | 'dashboard' | 'meeting' | 'profile' | 'privacy' | 'terms' | 'help' | 'security';
 
 export interface UserSession {
   id: string;
@@ -216,14 +215,6 @@ export default function App() {
                   >
                     <User className="w-5 h-5" />
                   </button>
-                  {user.email === 'jane@meetx.com' && (
-                    <button
-                      onClick={() => navigateTo('admin')}
-                      className="bg-indigo-600/10 hover:bg-indigo-600/20 text-indigo-400 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all border border-indigo-500/20"
-                    >
-                      Admin
-                    </button>
-                  )}
                   <button
                     onClick={handleLogout}
                     className="flex items-center gap-1.5 text-rose-400 hover:bg-rose-500/10 px-3 py-1.5 rounded-lg text-sm font-medium transition-all"
@@ -236,7 +227,7 @@ export default function App() {
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => navigateTo('auth')}
-                    className={`px-4 py-2 text-sm font-semibold rounded-xl transition-all ${
+                    className={`px-3 sm:px-4 py-2 text-sm font-semibold rounded-xl whitespace-nowrap transition-all ${
                       theme === 'dark' ? 'hover:bg-slate-800 text-slate-200' : 'hover:bg-slate-100 text-slate-700'
                     }`}
                   >
@@ -244,7 +235,7 @@ export default function App() {
                   </button>
                   <button
                     onClick={() => navigateTo('auth')}
-                    className="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white px-4 py-2 text-sm font-semibold rounded-xl shadow-lg shadow-purple-900/20 transition-all hover:scale-105 active:scale-95"
+                    className="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white px-3 sm:px-4 py-2 text-sm font-semibold rounded-xl whitespace-nowrap shadow-lg shadow-purple-900/20 transition-all hover:scale-105 active:scale-95"
                   >
                     Get Started
                   </button>
@@ -265,7 +256,6 @@ export default function App() {
         {currentPage === 'terms' && <TermsPage navigateTo={navigateTo} theme={theme} />}
         {currentPage === 'help' && <HelpPage navigateTo={navigateTo} theme={theme} startChat={() => setIsChatOpen(true)} />}
         {currentPage === 'security' && <SecurityPage navigateTo={navigateTo} theme={theme} initialTab={securityTab} startChat={() => setIsChatOpen(true)} />}
-        {currentPage === 'admin' && <AdminDashboard navigateTo={navigateTo} />}
         {currentPage === 'meeting' && (
           <MeetingRoom
             meetingCode={activeMeetingCode || 'abc-defg-hij'}
