@@ -4,8 +4,9 @@ import { Socket, io } from 'socket.io-client';
 import {
   Mic, MicOff, Video as VideoIcon, VideoOff, PhoneOff, MessageSquare,
   Edit, HelpCircle, Monitor, Users, Smile, Hand, Play, RotateCcw, Home, MessageSquareQuote, CheckCircle, ShieldCheck, ArrowLeft,
-  Pin, PinOff, Clipboard, Maximize, Minimize
+  Pin, PinOff, Clipboard, Maximize, Minimize, Clock, X
 } from 'lucide-react';
+import { copyLink } from '../lib/clipboard';
 import ChatPanel from '../components/ChatPanel';
 import Whiteboard from '../components/Whiteboard';
 import { BACKEND_URL, fetchIceServers, buildMeetingLink } from '../lib/config';
@@ -77,7 +78,9 @@ export default function MeetingRoom({
   const [fullscreenId, setFullscreenId] = useState<string | null>(null);
   const [presenting, setPresenting] = useState(false);
   const [handRaised, setHandRaised] = useState(false);
-  const [activeTab, setActiveTab] = useState<'none' | 'chat' | 'whiteboard'>('none');
+  const [activeTab, setActiveTab] = useState<'none' | 'chat' | 'whiteboard' | 'people'>('none');
+  const [joinedAt, setJoinedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const [peers, setPeers] = useState<{ socketId: string; userId: string; userName: string; handRaised: boolean; stream?: MediaStream; camOn?: boolean; micOn?: boolean }[]>([]);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   
@@ -331,6 +334,7 @@ export default function MeetingRoom({
     }
 
     setRoomState('active');
+    setJoinedAt(Date.now());
     notify(`Joined meeting room: ${meetingCode}`, 'success');
 
     const socket = io(BACKEND_URL, {
@@ -926,6 +930,40 @@ export default function MeetingRoom({
 
   const sidebarOpen = activeTab !== 'none';
 
+  // Meeting timer: tick once a second while in the call.
+  useEffect(() => {
+    if (roomState !== 'active') return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [roomState]);
+  const elapsed = joinedAt ? Math.max(0, Math.floor((now - joinedAt) / 1000)) : 0;
+  const elapsedLabel = `${elapsed >= 3600 ? Math.floor(elapsed / 3600) + ':' : ''}${String(Math.floor(elapsed / 60) % 60).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`;
+
+  // Keyboard shortcuts: Ctrl/Cmd+D toggles the mic, Ctrl/Cmd+E toggles the camera.
+  const shortcutRef = useRef({ mic: toggleMic, cam: toggleCam });
+  shortcutRef.current = { mic: toggleMic, cam: toggleCam };
+  useEffect(() => {
+    if (roomState !== 'active') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 'd') { e.preventDefault(); shortcutRef.current.mic(); }
+      if (key === 'e') { e.preventDefault(); shortcutRef.current.cam(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [roomState]);
+
+  const copyMeetingLink = async () => {
+    const ok = await copyLink(buildMeetingLink(meetingCode));
+    notify(ok ? 'Meeting link copied' : 'Copy failed. Please copy the link manually.', ok ? 'success' : 'warn');
+  };
+
+  // Grid sizing: pick columns from the number of tiles and cap the width so every tile fits on screen.
+  const tileCount = 1 + peers.length + (presenting ? 1 : 0);
+  const gridCols = tileCount <= 1 ? 1 : tileCount <= 4 ? 2 : tileCount <= 9 ? 3 : 4;
+  const gridRows = Math.ceil(tileCount / gridCols);
+
   return (
     <div className={`h-screen w-full flex flex-col ${theme === 'dark' ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-800'} overflow-hidden font-sans`}>
       
@@ -1100,11 +1138,31 @@ export default function MeetingRoom({
 
       {/* ---------------- ACTIVE ROOM / CALL GRID SCREEN ---------------- */}
       {roomState === 'active' && (
-        <div className="flex-1 flex overflow-hidden">
+        <div className="flex-1 flex overflow-hidden relative">
           {/* Main call grid space */}
           <div className="flex-1 flex flex-col justify-between p-4 relative overflow-hidden">
             {/* Video Container (Grid or Pinned View) */}
-            <div className="flex-1 flex items-center justify-center max-w-6xl mx-auto w-full my-2 sm:my-4 md:my-8 overflow-y-auto">
+            {/* Top bar: meeting code, timer, people */}
+            <div className={`flex items-center justify-between gap-3 px-1 pb-2 text-xs font-semibold ${theme === 'dark' ? 'text-slate-300' : 'text-slate-600'}`}>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="truncate font-bold tracking-wider">{meetingCode}</span>
+                <button onClick={copyMeetingLink} title="Copy meeting link" aria-label="Copy meeting link" className={`p-1.5 rounded-lg transition-colors ${theme === 'dark' ? 'bg-slate-800/80 hover:bg-slate-700' : 'bg-slate-100 hover:bg-slate-200'}`}>
+                  <Clipboard className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full ${theme === 'dark' ? 'bg-slate-800/80' : 'bg-slate-100'}`} title="Time in meeting">
+                  <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
+                  <Clock className="w-3.5 h-3.5" />
+                  <span className="tabular-nums">{elapsedLabel}</span>
+                </span>
+                <button onClick={() => setActiveTab(activeTab === 'people' ? 'none' : 'people')} title="People in this meeting" className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full transition-colors ${activeTab === 'people' ? 'bg-blue-600 text-white' : (theme === 'dark' ? 'bg-slate-800/80 hover:bg-slate-700' : 'bg-slate-100 hover:bg-slate-200')}`}>
+                  <Users className="w-3.5 h-3.5" />
+                  <span>{1 + peers.length}</span>
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 flex items-center justify-center w-full my-2 overflow-y-auto">
               {pinnedId ? (
                 /* Focused/Filmstrip Layout */
                 <div className="flex flex-col gap-4 w-full h-full justify-center items-center">
@@ -1139,7 +1197,10 @@ export default function MeetingRoom({
                 </div>
               ) : (
                 /* Default Balanced Grid Layout */
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-2 sm:gap-4 w-full">
+                <div
+                  className={`grid gap-2 sm:gap-3 w-full mx-auto ${tileCount <= 3 ? 'grid-cols-1' : 'grid-cols-2'} md:grid-cols-[repeat(var(--cols),minmax(0,1fr))]`}
+                  style={{ ['--cols' as any]: gridCols, maxWidth: `calc((100vh - 230px) / ${gridRows} * 16 / 9 * ${gridCols})` }}
+                >
                   {/* Local participant */}
                   <div className="aspect-video">
                     {renderParticipantVideo('local', myName, true, localStreamRef.current, camOn, micOn, handRaised)}
@@ -1152,7 +1213,7 @@ export default function MeetingRoom({
                   ))}
                   {/* Screen share */}
                   {presenting && (
-                    <div className="aspect-video col-span-1 sm:col-span-2">
+                    <div className="aspect-video">
                       {renderScreenShareTemplate()}
                     </div>
                   )}
@@ -1209,61 +1270,9 @@ export default function MeetingRoom({
             )}
 
             {/* Bottom Controls Bar */}
-            <div className={`flex flex-col md:flex-row items-center justify-between p-3 md:p-4 rounded-2xl md:rounded-3xl border max-w-4xl mx-auto w-full backdrop-blur-md gap-3 md:gap-0 ${
+            <div className={`flex flex-col md:flex-row items-center justify-between p-3 md:p-4 rounded-2xl md:rounded-3xl border max-w-4xl mx-auto w-full backdrop-blur-md gap-3 md:gap-4 ${
               theme === 'dark' ? 'bg-slate-900/80 border-white/5 text-white' : 'bg-white border-slate-200 text-slate-800 shadow-lg'
             }`}>
-              {/* Left room details */}
-              <div className={`hidden md:flex text-xs font-semibold items-center gap-2.5 ${theme === 'dark' ? 'text-slate-400' : 'text-slate-500'}`}>
-                <span>{new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                <span className={theme === 'dark' ? 'text-slate-700' : 'text-slate-300'}>|</span>
-                <span className="font-bold tracking-wider">{meetingCode}</span>
-                <button
-                  onClick={() => {
-                    const meetingLink = buildMeetingLink(meetingCode);
-                    
-                    const htmlText = `<a href="${meetingLink}">${meetingLink}</a>`;
-                    let copied = false;
-                    try {
-                      if (navigator.clipboard && window.ClipboardItem) {
-                        const clipboardItem = new ClipboardItem({
-                          "text/plain": new Blob([meetingLink], { type: "text/plain" }),
-                          "text/html": new Blob([htmlText], { type: "text/html" })
-                        });
-                        navigator.clipboard.write([clipboardItem]).then(() => {
-                          notify('Meeting link copied!', 'success');
-                        }).catch(() => {
-                          navigator.clipboard.writeText(meetingLink).then(() => notify('Link copied!', 'success'));
-                        });
-                        copied = true;
-                      }
-                    } catch (e) {}
-
-                    if (!copied) {
-                      try {
-                        const textArea = document.createElement("textarea");
-                        textArea.value = meetingLink;
-                        textArea.style.position = "fixed";
-                        textArea.style.opacity = "0";
-                        document.body.appendChild(textArea);
-                        textArea.focus();
-                        textArea.select();
-                        const success = document.execCommand('copy');
-                        document.body.removeChild(textArea);
-                        if (success) {
-                          notify('Meeting link copied!', 'success');
-                        }
-                      } catch (err) {
-                        notify('Copy failed', 'warn');
-                      }
-                    }
-                  }}
-                  className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 hover:text-white transition-all flex items-center justify-center"
-                  title="Copy meeting link to share"
-                >
-                  <Clipboard className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
               {/* Utility / Feature row (Visible on mobile above the call controls, desktop wraps inline) */}
               <div className={`flex md:order-3 items-center justify-between md:justify-end gap-2 w-full md:w-auto border-b pb-2.5 md:pb-0 md:border-b-0 ${
                 theme === 'dark' ? 'border-white/5' : 'border-slate-100'
@@ -1286,11 +1295,11 @@ export default function MeetingRoom({
                   </button>
 
                   <button
-                    onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-                    className={`p-2 rounded-xl border transition-all ${getBtnClass(showEmojiPicker, 'indigo')}`}
-                    title="Send emoji reaction"
+                    onClick={() => setActiveTab(activeTab === 'people' ? 'none' : 'people')}
+                    className={`p-2 rounded-xl border transition-all ${getBtnClass(activeTab === 'people', 'indigo')}`}
+                    title="People"
                   >
-                    <Smile className="w-4 h-4" />
+                    <Users className="w-4 h-4" />
                   </button>
                 </div>
 
@@ -1416,9 +1425,41 @@ export default function MeetingRoom({
 
           {/* Sidebar Drawer */}
           {sidebarOpen && (
-            <div className={`h-full flex-shrink-0 animate-float border-l shadow-2xl relative ${theme === 'dark' ? 'border-white/5' : 'border-slate-200'}`}>
+            <div className={`h-full flex-shrink-0 border-l shadow-2xl absolute inset-y-0 right-0 z-40 max-w-[90vw] md:relative md:max-w-none ${theme === 'dark' ? 'border-white/5' : 'border-slate-200'}`}>
+              <button
+                onClick={() => setActiveTab('none')}
+                aria-label="Close panel"
+                className={`md:hidden absolute top-3 right-3 z-10 p-1.5 rounded-lg ${theme === 'dark' ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-600'}`}
+              >
+                <X className="w-4 h-4" />
+              </button>
               {activeTab === 'chat' && (
                 <ChatPanel socket={socketRef.current} roomId={meetingCode} userName={myName} userId={myId} theme={theme} />
+              )}
+              {activeTab === 'people' && (
+                <div className={`w-72 h-full p-4 border-l overflow-y-auto ${theme === 'dark' ? 'bg-slate-900 border-white/5' : 'bg-white border-slate-200'}`}>
+                  <h3 className={`text-sm font-bold mb-3 ${theme === 'dark' ? 'text-white' : 'text-slate-900'}`}>People ({1 + peers.length})</h3>
+                  <ul className="space-y-1">
+                    {[{ socketId: 'local', userName: `${myName} (You)`, micOn, camOn, handRaised }, ...peers.map(p => ({ socketId: p.socketId, userName: p.userName, micOn: p.micOn !== false, camOn: p.camOn !== false, handRaised: p.handRaised }))].map(p => (
+                      <li key={p.socketId} className={`flex items-center gap-3 px-2 py-2 rounded-lg ${theme === 'dark' ? 'hover:bg-slate-800' : 'hover:bg-slate-50'}`}>
+                        <span className="h-8 w-8 shrink-0 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 text-white text-xs font-bold flex items-center justify-center">
+                          {(p.userName || '?').trim().charAt(0).toUpperCase()}
+                        </span>
+                        <span className={`flex-1 min-w-0 truncate text-sm font-medium ${theme === 'dark' ? 'text-slate-200' : 'text-slate-700'}`}>{p.userName}</span>
+                        {p.handRaised && <Hand className="w-4 h-4 text-amber-400" />}
+                        {p.camOn ? <VideoIcon className="w-4 h-4 text-slate-400" /> : <VideoOff className="w-4 h-4 text-rose-400" />}
+                        {p.micOn ? <Mic className="w-4 h-4 text-slate-400" /> : <MicOff className="w-4 h-4 text-rose-400" />}
+                        <button title="Pin" aria-label={`Pin ${p.userName}`} onClick={() => setPinnedId(pinnedId === p.socketId ? null : p.socketId)} className={`p-1 rounded ${pinnedId === p.socketId ? 'text-blue-400' : 'text-slate-500 hover:text-slate-300'}`}>
+                          <Pin className="w-3.5 h-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <button onClick={copyMeetingLink} className="mt-4 w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold">
+                    <Clipboard className="w-4 h-4" /> Copy invite link
+                  </button>
+                  <p className={`mt-4 text-[11px] leading-relaxed ${theme === 'dark' ? 'text-slate-500' : 'text-slate-400'}`}>Shortcuts: Ctrl+D mute or unmute, Ctrl+E camera on or off.</p>
+                </div>
               )}
               {activeTab === 'whiteboard' && (
                 <div className={`w-80 h-full p-4 border-l ${theme === 'dark' ? 'bg-slate-900 border-white/5' : 'bg-white border-slate-200'}`}>
