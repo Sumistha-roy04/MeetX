@@ -15,6 +15,7 @@
 ![WebRTC](https://img.shields.io/badge/WebRTC-TURN_relay-333333?logo=webrtc&logoColor=white)
 ![MongoDB](https://img.shields.io/badge/MongoDB-Atlas-47A248?logo=mongodb&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3-06B6D4?logo=tailwindcss&logoColor=white)
+[![CI](https://github.com/Sumistha-roy04/MeetX/actions/workflows/ci.yml/badge.svg)](https://github.com/Sumistha-roy04/MeetX/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 <sub>Hosted on Render's free tier, so the first load can take up to a minute while the server wakes up.</sub>
@@ -86,7 +87,7 @@
 | Auth | Google Identity Services + google-auth-library, email and password, optional OTP via Brevo or Resend |
 | Data | MongoDB Atlas (JSON file fallback for local development) |
 | Networking | STUN + TURN relay (Metered or any TURN server), credentials served by the backend |
-| Testing and tooling | node:test, Docker Compose |
+| Testing and tooling | node:test, GitHub Actions CI, Docker Compose |
 | Hosting | Render (static site + web service) |
 
 ## Architecture
@@ -174,7 +175,7 @@ Frontend: set `VITE_BACKEND_URL` at build time if your backend isn't the default
 cd backend && npm test
 ```
 
-The backend suite (node:test) covers the auth routes (sign-up, login, Google sign-in, OTP rules, expiring sessions), TURN and ICE server configuration and the email fallback chain.
+GitHub Actions runs these tests and a full frontend type check and build on every push and pull request. The backend suite (node:test) covers the auth routes (sign-up, login, Google sign-in, OTP rules, expiring sessions), TURN and ICE server configuration and the email fallback chain.
 
 ## Project structure
 
@@ -213,7 +214,6 @@ See [deployment_guide.md](deployment_guide.md) for a VPS setup with Nginx and PM
 - [ ] Meeting recording
 - [ ] Background blur
 - [ ] Playwright end-to-end tests for multi-user calls
-- [ ] CI with GitHub Actions
 
 ## License
 
