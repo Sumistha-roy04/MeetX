@@ -83,7 +83,6 @@ const initMail = async () => {
 };
 initMail();
 
-const meetings = [];
 const activeRooms = {}; // roomId -> Set of socketIds
 
 // Users: MongoDB when MONGODB_URI is set, otherwise a local JSON file.
@@ -102,43 +101,6 @@ const { router: authRouter } = createAuthRouter({
   rateLimiter: authLimiter
 });
 app.use('/api/auth', authRouter);
-
-// Meeting endpoints
-app.post('/api/meetings/create', (req, res) => {
-  const { title, description, password, isPrivate } = req.body;
-  const id = Math.random().toString(36).substr(2, 9); // e.g. "abc-defg-hij" formatted as meeting code
-  const code = `${id.slice(0,3)}-${id.slice(3,7)}-${id.slice(7)}`;
-  const newMeeting = {
-    id: code,
-    title: title || 'Instant Meeting',
-    description: description || '',
-    password: password || '',
-    isPrivate: !!isPrivate,
-    createdAt: new Date().toISOString(),
-    participants: []
-  };
-  meetings.push(newMeeting);
-  res.json(newMeeting);
-});
-
-// AI Mock Summaries
-app.get('/api/meetings/:id/summary', (req, res) => {
-  res.json({
-    meetingId: req.params.id,
-    transcript: [
-      { speaker: 'Jane Doe', text: 'Welcome everyone to the MeetX project sync.' },
-      { speaker: 'John Smith', text: 'I completed the WebRTC signaling layer setup.' },
-      { speaker: 'Alex Chen', text: 'Excellent. I will wrap up the collaborative whiteboard UI tomorrow.' }
-    ],
-    summary: 'The team aligned on the progress of the MeetX platform. WebRTC signaling has been successfully integrated, and whiteboard features are currently being finalized.',
-    actionItems: [
-      { owner: 'Alex Chen', task: 'Complete the collaborative whiteboard UI by tomorrow.' },
-      { owner: 'Jane Doe', task: 'Prepare testing scenarios for cross-browser WebRTC testing.' }
-    ],
-    highlights: ['WebRTC signaling functional', 'Whiteboard progress on-track'],
-    productivityScore: 92
-  });
-});
 
 // STUN + TURN servers for WebRTC. TURN is what lets people on different
 // networks (mobile data, college Wi-Fi) actually see each other.
