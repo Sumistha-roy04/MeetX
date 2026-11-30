@@ -30,7 +30,7 @@ export default function App() {
   const [user, setUser] = useState<UserSession | null>(null);
   const [activeMeetingCode, setActiveMeetingCode] = useState<string | null>(null);
   const [isGuest, setIsGuest] = useState(false);
-  const [guestName, setGuestName] = useState('');
+  const [guestName, setGuestName] = useState(() => { try { return localStorage.getItem('meetx_guest_name') || ''; } catch { return ''; } });
   const [notifications, setNotifications] = useState<{ id: string; text: string; type: 'info' | 'success' | 'warn' }[]>([]);
   const [isChatOpen, setIsChatOpen] = useState(false);
 
@@ -114,6 +114,13 @@ export default function App() {
     if (page === 'meeting' && param) {
       setActiveMeetingCode(param);
     }
+    // Keep the meeting link in the address bar so refresh or copy-paste rejoins the same room.
+    try {
+      const url = page === 'meeting' && (param || activeMeetingCode)
+        ? `/?room=${encodeURIComponent((param || activeMeetingCode) as string)}`
+        : '/';
+      if (window.location.pathname + window.location.search !== url) window.history.replaceState(null, '', url);
+    } catch { /* ignore */ }
     if (page === 'security') {
       setSecurityTab((param as any) || 'overview');
     }
