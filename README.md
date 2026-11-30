@@ -13,6 +13,10 @@
 ![Docker](https://img.shields.io/badge/Docker-compose-2496ED?logo=docker&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+### [Live demo: meetx-frontend.onrender.com](https://meetx-frontend.onrender.com)
+
+<sub>Hosted on Render's free tier, so the first load can take up to a minute while the server wakes up.</sub>
+
 </div>
 
 <!-- Add a screenshot or GIF of a call here, for example: ![MeetX meeting room](docs/screenshot-meeting.png) -->
@@ -116,6 +120,10 @@ Create `backend/.env` from [`backend/.env.example`](backend/.env.example).
 | `JWT_SECRET` | Yes in production | Secret used to sign login tokens |
 | `SMTP_HOST`, `SMTP_PORT` | No | Mail server for OTP emails |
 | `SMTP_USER`, `SMTP_PASS` | No | Mail account. If empty, a free Ethereal test inbox is used and OTP emails are logged in the console |
+| `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` | Yes in production | TURN relay (for example from Metered) so people on different networks can see each other. Comma-separated URLs |
+| `METERED_APP`, `METERED_API_KEY` | No | Alternative to the three above: fetch TURN credentials from a Metered app |
+
+Frontend: set `VITE_BACKEND_URL` at build time if your backend is not the default Render URL.
 
 ## Project structure
 
@@ -139,8 +147,10 @@ MeetX/
 
 ## Deployment
 
-- **Frontend:** build with `npm run build --prefix frontend` and host the `frontend/dist` folder on Vercel, Netlify or any static host.
-- **Backend:** run `backend/server.js` on a host that supports long-running Node.js processes and WebSockets, such as Render, Railway or a VPS. Set `JWT_SECRET` there.
+The live demo runs on [Render](https://render.com): the frontend at [meetx-frontend.onrender.com](https://meetx-frontend.onrender.com) and the backend as a separate web service.
+
+- **Frontend:** build with `npm run build --prefix frontend` and host the `frontend/dist` folder on any static host (Render Static Site, Vercel, Netlify). Add a rewrite from `/*` to `/index.html` so meeting links like `/room/abc-defg-hij` open the app.
+- **Backend:** run `backend/server.js` on a host that supports long-running Node.js processes and WebSockets, such as Render, Railway or a VPS. Set `JWT_SECRET` and the TURN variables there. Check `/api/ice-servers` returns `"turn": true`.
 
 See [deployment_guide.md](deployment_guide.md) for a full walkthrough, including a VPS setup with Nginx and PM2.
 
