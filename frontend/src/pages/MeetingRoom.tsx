@@ -110,12 +110,14 @@ export default function MeetingRoom({
   const microphoneRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const volumeIntervalRef = useRef<number | null>(null);
 
-  const setLocalVideoRef = (el: HTMLVideoElement | null) => {
+  // Stable ref callback: React re-runs a new ref function on every render, and re-setting
+  // srcObject (even to the same stream) restarts the video, which shows as a blink.
+  const setLocalVideoRef = React.useCallback((el: HTMLVideoElement | null) => {
     localVideoRef.current = el;
-    if (el && localStreamRef.current) {
+    if (el && localStreamRef.current && el.srcObject !== localStreamRef.current) {
       el.srcObject = localStreamRef.current;
     }
-  };
+  }, []);
 
   // Participant details
   const myName = user?.name || guestName || 'Guest Participant';
@@ -1554,7 +1556,7 @@ export default function MeetingRoom({
               {camOn && localStreamRef.current ? (
                 <video
                   ref={(el) => {
-                    if (el && localStreamRef.current) el.srcObject = localStreamRef.current;
+                    if (el && localStreamRef.current && el.srcObject !== localStreamRef.current) el.srcObject = localStreamRef.current;
                   }}
                   autoPlay
                   playsInline
