@@ -11,6 +11,7 @@ import SecurityPage from './pages/SecurityPage';
 import SupportChatbot from './components/SupportChatbot';
 import { Sun, Moon, LogOut, User, LayoutDashboard, Settings, Video } from 'lucide-react';
 import { BACKEND_URL } from './lib/config';
+import { rememberMeeting } from './lib/meeting';
 
 export type Page = 'landing' | 'auth' | 'dashboard' | 'meeting' | 'profile' | 'privacy' | 'terms' | 'help' | 'security';
 
@@ -130,6 +131,7 @@ export default function App() {
   const navigateTo = (page: Page, param?: string) => {
     if (page === 'meeting' && param) {
       setActiveMeetingCode(param);
+      rememberMeeting(param);
     }
     // Keep the meeting link in the address bar so refresh or copy-paste rejoins the same room.
     try {

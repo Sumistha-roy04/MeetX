@@ -7,35 +7,13 @@ import {
 } from 'lucide-react';
 import { buildMeetingLink } from '../lib/config';
 import { copyLink } from '../lib/clipboard';
+import { parseMeetingInput, newMeetingCode } from '../lib/meeting';
 
 interface LandingPageProps {
   navigateTo: (page: Page, meetingCode?: string) => void;
   notify: (text: string, type?: 'info' | 'success' | 'warn') => void;
   theme: 'dark' | 'light';
   user: UserSession | null;
-}
-
-// Accepts a bare code ("abc-def-ghi") or a full meeting link and returns the room code.
-export function parseMeetingInput(raw: string): string {
-  const value = raw.trim();
-  if (!value) return '';
-  try {
-    const url = new URL(value);
-    const fromQuery = url.searchParams.get('room');
-    if (fromQuery) return fromQuery;
-    const parts = url.pathname.split('/').filter(Boolean);
-    const i = parts.indexOf('room');
-    if (i !== -1 && parts[i + 1]) return parts[i + 1];
-    return parts[parts.length - 1] || '';
-  } catch {
-    return value.replace(/\s+/g, '');
-  }
-}
-
-function newMeetingCode() {
-  const chars = 'abcdefghijkmnpqrstuvwxyz';
-  const pick = (n: number) => Array.from({ length: n }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-  return `${pick(3)}-${pick(4)}-${pick(3)}`;
 }
 
 const FEATURES = [
