@@ -23,6 +23,15 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
   
   // OTP states
   const [showOtp, setShowOtp] = useState(false);
+  // Email OTP verification is switched on by the server (OTP_ENABLED=true on the backend).
+  const [otpEnabled, setOtpEnabled] = useState(false);
+
+  React.useEffect(() => {
+    fetch(`${API_BASE}/api/auth/config`)
+      .then(res => (res.ok ? res.json() : null))
+      .then(cfg => { if (cfg) setOtpEnabled(!!cfg.otpEnabled); })
+      .catch(() => { /* keep the default: sign up without OTP */ });
+  }, []);
   const [otpCode, setOtpCode] = useState('');
   
   const isPasswordValid = (val: string) => {
@@ -114,6 +123,34 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
     navigateTo('dashboard');
   };
 
+  // Direct sign-up, used while OTP verification is turned off on the server.
+  const registerWithoutOtp = async () => {
+    setLoading(true);
+    const wakeNotice = setTimeout(() => notify('Waking up the server, this can take up to a minute...', 'info'), 6000);
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, password })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        localStorage.setItem('meetx_token', data.token);
+        localStorage.setItem('meetx_user', JSON.stringify(data.user));
+        setUser(data.user);
+        notify(`Account created! Welcome ${data.user.name}`, 'success');
+        navigateTo('dashboard');
+      } else {
+        notify(data.error || 'Sign up failed', 'warn');
+      }
+    } catch (err) {
+      notify('Connection error. Please check your network and try again.', 'warn');
+    } finally {
+      clearTimeout(wakeNotice);
+      setLoading(false);
+    }
+  };
+
   const handleSendOTP = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name || !email || !password) {
@@ -125,6 +162,11 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
     const isAlphanumeric = /[a-zA-Z]/.test(password) && /[0-9]/.test(password);
     if (password.length < 8 || !isAlphanumeric) {
       notify('Password must be at least 8 characters long and contain both letters and numbers.', 'warn');
+      return;
+    }
+
+    if (!otpEnabled) {
+      await registerWithoutOtp();
       return;
     }
 
@@ -447,7 +489,9 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
                 disabled={loading}
                 className="w-full flex justify-center py-3 px-4 text-sm font-bold rounded-xl text-white bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500 transition-all disabled:opacity-50"
               >
-                {loading ? 'Sending OTP...' : 'Send Verification OTP'}
+                {otpEnabled
+                  ? (loading ? 'Sending OTP...' : 'Send Verification OTP')
+                  : (loading ? 'Creating account...' : 'Create account')}
               </button>
             </div>
           </form>
