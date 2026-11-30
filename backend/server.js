@@ -13,7 +13,8 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-const JWT_SECRET = 'meetx_secret_key_12345';
+const JWT_SECRET = process.env.JWT_SECRET || 'dev_only_change_me';
+if (!process.env.JWT_SECRET) console.warn('[Auth] JWT_SECRET is not set. Using an insecure development secret.');
 
 // Set up Mail Transporter (Reads from .env, or falls back to Ethereal sandbox test account)
 let mailTransporter;
