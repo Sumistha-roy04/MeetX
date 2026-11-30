@@ -27,3 +27,6 @@ frontend/build/
 *.njsproj
 *.sln
 *.sw?
+
+# Local user store
+backend/users.json
