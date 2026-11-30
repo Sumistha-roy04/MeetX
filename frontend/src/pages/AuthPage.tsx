@@ -24,7 +24,6 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
   // OTP states
   const [showOtp, setShowOtp] = useState(false);
   const [otpCode, setOtpCode] = useState('');
-  const [sentOtp, setSentOtp] = useState('');
   
   const isPasswordValid = (val: string) => {
     if (!val) return true;
@@ -131,23 +130,38 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
 
     setLoading(true);
 
+    // The free server sleeps when idle and can take up to a minute to wake up.
+    const controller = new AbortController();
+    const wakeNotice = setTimeout(() => notify('Waking up the server, this can take up to a minute...', 'info'), 6000);
+    const abortTimer = setTimeout(() => controller.abort(), 90000);
+
     try {
       const res = await fetch(`${API_BASE}/api/auth/send-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
+        body: JSON.stringify({ email }),
+        signal: controller.signal
       });
       const data = await res.json();
       if (res.ok) {
-        setSentOtp(data.otp);
         setShowOtp(true);
-        notify('OTP code sent successfully to your email!', 'success');
+        if (data.demoOtp) {
+          // Email isn't configured on the server: show the code so sign-up still works.
+          setOtpCode(data.demoOtp);
+          notify(`Demo mode: email is not set up yet. Your code is ${data.demoOtp} (filled in for you).`, 'info');
+        } else {
+          notify('OTP code sent successfully to your email!', 'success');
+        }
       } else {
         notify(data.error || 'Failed to send OTP', 'warn');
       }
     } catch (err) {
-      notify('Connection error. Please check your network and try again.', 'warn');
+      notify(controller.signal.aborted
+        ? 'The server took too long to respond. Please try again.'
+        : 'Connection error. Please check your network and try again.', 'warn');
     } finally {
+      clearTimeout(wakeNotice);
+      clearTimeout(abortTimer);
       setLoading(false);
     }
   };

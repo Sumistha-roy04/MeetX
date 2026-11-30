@@ -118,6 +118,7 @@ Create `backend/.env` from [`backend/.env.example`](backend/.env.example).
 |---|---|---|
 | `PORT` | No | Backend port, defaults to 5000 |
 | `JWT_SECRET` | Yes in production | Secret used to sign login tokens |
+| `BREVO_API_KEY`, `BREVO_SENDER` | Recommended | Sends sign-up OTP emails over HTTP (works on Render free, which blocks SMTP). Without any email provider the app runs in demo mode and shows the code on screen |
 | `SMTP_HOST`, `SMTP_PORT` | No | Mail server for OTP emails |
 | `SMTP_USER`, `SMTP_PASS` | No | Mail account. If empty, a free Ethereal test inbox is used and OTP emails are logged in the console |
 | `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` | Yes in production | TURN relay (for example from Metered) so people on different networks can see each other. Comma-separated URLs |

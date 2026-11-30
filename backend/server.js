@@ -1,4 +1,5 @@
 const path = require('path');
+const crypto = require('crypto');
 const fs = require('fs');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
@@ -9,6 +10,7 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const nodemailer = require('nodemailer');
 const { getIceServers, hasTurn } = require('./iceServers');
+const { sendMail } = require('./mailer');
 
 const app = express();
 app.use(cors());
@@ -24,13 +26,17 @@ const initMail = async () => {
   if (process.env.SMTP_USER && process.env.SMTP_PASS) {
     const isGmail = (process.env.SMTP_HOST || 'smtp.gmail.com').includes('gmail');
     const cleanPass = process.env.SMTP_PASS.replace(/\s+/g, '');
+    // Short timeouts: on hosts that block SMTP (like Render free) we fail fast instead of hanging.
+    const timeouts = { connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000 };
     const transporterConfig = isGmail ? {
+      ...timeouts,
       service: 'gmail',
       auth: {
         user: process.env.SMTP_USER,
         pass: cleanPass
       }
     } : {
+      ...timeouts,
       host: process.env.SMTP_HOST,
       port: parseInt(process.env.SMTP_PORT) || 587,
       secure: parseInt(process.env.SMTP_PORT) === 465,
@@ -121,17 +127,17 @@ if (users[0] && !users[0].password) {
 
 const meetings = [];
 const activeRooms = {}; // roomId -> Set of socketIds
-const otps = {}; // email -> otp store
+const otps = {}; // email -> { code, expiresAt }
+const OTP_TTL_MS = 10 * 60 * 1000;
 
 // Authentication endpoints
 app.post('/api/auth/send-otp', async (req, res) => {
   const { email } = req.body;
-  if (!email) {
+  if (!email || typeof email !== 'string') {
     return res.status(400).json({ error: 'Email is required' });
   }
-  const otp = Math.floor(100000 + Math.random() * 900000).toString(); // 6 digit OTP
-  otps[email] = otp;
-  console.log(`[OTP Verification] Generated OTP for ${email}: ${otp}`);
+  const otp = crypto.randomInt(100000, 1000000).toString(); // 6 digit OTP
+  otps[email] = { code: otp, expiresAt: Date.now() + OTP_TTL_MS };
 
   const mailOptions = {
     from: process.env.SMTP_USER || '"MeetX Team" <noreply@meetx.com>',
@@ -152,69 +158,24 @@ app.post('/api/auth/send-otp', async (req, res) => {
     `
   };
 
-  try {
-    // 1. HTTP-based Email APIs (Works perfectly on Render free tier since standard SMTP ports are blocked)
-    if (process.env.RESEND_API_KEY) {
-      const response = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${process.env.RESEND_API_KEY}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          from: 'MeetX Team <onboarding@resend.dev>',
-          to: email,
-          subject: 'MeetX Email Verification OTP Code',
-          html: mailOptions.html
-        })
-      });
-      const resData = await response.json();
-      if (response.ok) {
-        console.log(`[Mail API] OTP sent successfully via Resend API to ${email}`);
-        return res.json({ message: 'OTP sent successfully to your email!', otp });
-      } else {
-        console.error('[Mail API] Resend API error:', resData);
-      }
-    } else if (process.env.BREVO_API_KEY) {
-      const response = await fetch('https://api.brevo.com/v3/smtp/email', {
-        method: 'POST',
-        headers: {
-          'accept': 'application/json',
-          'api-key': process.env.BREVO_API_KEY,
-          'content-type': 'application/json'
-        },
-        body: JSON.stringify({
-          sender: { name: 'MeetX Team', email: process.env.SMTP_USER || 'sumistharoy45@gmail.com' },
-          to: [{ email: email }],
-          subject: 'MeetX Email Verification OTP Code',
-          htmlContent: mailOptions.html
-        })
-      });
-      const resData = await response.json();
-      if (response.ok) {
-        console.log(`[Mail API] OTP sent successfully via Brevo API to ${email}`);
-        return res.json({ message: 'OTP sent successfully to your email!', otp });
-      } else {
-        console.error('[Mail API] Brevo API error:', resData);
-      }
-    }
+  const result = await sendMail({
+    to: email,
+    subject: mailOptions.subject,
+    text: mailOptions.text,
+    html: mailOptions.html,
+    transporter: mailTransporter
+  });
 
-    // 2. SMTP Transport fallback
-    if (mailTransporter) {
-      const info = await mailTransporter.sendMail(mailOptions);
-      console.log(`[Mail Server] OTP email sent successfully to ${email}`);
-      const previewUrl = nodemailer.getTestMessageUrl(info);
-      if (previewUrl) {
-        console.log(`[Mail Server] Ethereal Preview URL: ${previewUrl}`);
-      }
-      res.json({ message: 'OTP sent successfully to your email!', previewUrl, otp });
-    } else {
-      res.json({ message: 'OTP generated (Mail server offline)', otp });
-    }
-  } catch (err) {
-    console.error(`[Mail Server] Error sending email to ${email}`, err);
-    res.json({ message: 'OTP generated (SMTP/API send failure)', error: err.message, otp });
+  if (result.delivered) {
+    console.log(`[Mail] OTP sent to ${email} via ${result.provider}`);
+    return res.json({ message: 'OTP sent successfully to your email!', delivered: true });
   }
+
+  // No email provider worked (none configured, or the host blocks it).
+  // Demo mode: return the code so sign-up still works, and say so clearly.
+  if (result.errors.length) console.error('[Mail] Could not send OTP email:', result.errors.join(' | '));
+  console.warn(`[Mail] Demo mode: returning OTP for ${email} in the response. Set BREVO_API_KEY to email it instead.`);
+  return res.json({ message: 'Email is not set up on this server yet, so here is your code.', delivered: false, demoOtp: otp });
 });
 
 const validatePassword = (password) => {
@@ -236,7 +197,8 @@ app.post('/api/auth/register-otp', async (req, res) => {
     if (users.find(u => u.email === email)) {
       return res.status(400).json({ error: 'User already exists' });
     }
-    if (otps[email] !== otp) {
+    const stored = otps[email];
+    if (!stored || stored.expiresAt < Date.now() || stored.code !== String(otp).trim()) {
       return res.status(400).json({ error: 'Invalid or expired OTP code' });
     }
 
