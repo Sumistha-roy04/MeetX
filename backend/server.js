@@ -1,18 +1,19 @@
 const path = require('path');
-const crypto = require('crypto');
 const fs = require('fs');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
-const jwt = require('jsonwebtoken');
-const bcrypt = require('bcryptjs');
 const nodemailer = require('nodemailer');
 const { getIceServers, hasTurn } = require('./iceServers');
 const { sendMail } = require('./mailer');
+const rateLimit = require('express-rate-limit');
+const { createUserStore } = require('./userStore');
+const { createAuthRouter } = require('./auth');
 
 const app = express();
+app.set('trust proxy', 1); // Render sits behind a proxy; needed for per-IP rate limits
 app.use(cors());
 app.use(express.json());
 
@@ -82,205 +83,25 @@ const initMail = async () => {
 };
 initMail();
 
-// Local file persistence database for users
-const USERS_FILE = path.join(__dirname, 'users.json');
-
-const loadUsers = () => {
-  try {
-    if (fs.existsSync(USERS_FILE)) {
-      const data = fs.readFileSync(USERS_FILE, 'utf8');
-      return JSON.parse(data);
-    }
-  } catch (err) {
-    console.error('[DB] Failed to load users, returning default', err);
-  }
-  return [
-    {
-      id: 'u1',
-      name: 'Jane Doe',
-      email: 'jane@meetx.com',
-      password: '',
-      company: 'MeetX Corp',
-      timezone: 'GMT+5:30',
-      theme: 'dark'
-    }
-  ];
-};
-
-const saveUsers = (usersList) => {
-  try {
-    fs.writeFileSync(USERS_FILE, JSON.stringify(usersList, null, 2), 'utf8');
-  } catch (err) {
-    console.error('[DB] Failed to save users', err);
-  }
-};
-
-const users = loadUsers();
-
-// Setup default user password hash 'password123' if not set
-if (users[0] && !users[0].password) {
-  bcrypt.hash('password123', 10).then(hash => {
-    users[0].password = hash;
-    saveUsers(users);
-  });
-}
-
 const meetings = [];
 const activeRooms = {}; // roomId -> Set of socketIds
-const otps = {}; // email -> { code, expiresAt }
-const OTP_TTL_MS = 10 * 60 * 1000;
-// Email OTP verification on sign-up. Off by default while testing; set OTP_ENABLED=true to require it.
-const OTP_ENABLED = process.env.OTP_ENABLED === 'true';
 
-app.get('/api/auth/config', (req, res) => {
-  res.json({ otpEnabled: OTP_ENABLED });
+// Users: MongoDB when MONGODB_URI is set, otherwise a local JSON file.
+const storePromise = createUserStore({ uri: process.env.MONGODB_URI, file: path.join(__dirname, 'users.json') });
+
+// Limit sign-in / sign-up attempts per IP to slow down password guessing and spam.
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false });
+
+const { router: authRouter } = createAuthRouter({
+  getStore: () => storePromise,
+  jwtSecret: JWT_SECRET,
+  // Email OTP verification on sign-up. Off by default; set OTP_ENABLED=true to require it.
+  otpEnabled: process.env.OTP_ENABLED === 'true',
+  googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+  sendMail: (msg) => sendMail({ ...msg, transporter: mailTransporter }),
+  rateLimiter: authLimiter
 });
-
-// Authentication endpoints
-app.post('/api/auth/send-otp', async (req, res) => {
-  const { email } = req.body;
-  if (!email || typeof email !== 'string') {
-    return res.status(400).json({ error: 'Email is required' });
-  }
-  const otp = crypto.randomInt(100000, 1000000).toString(); // 6 digit OTP
-  otps[email] = { code: otp, expiresAt: Date.now() + OTP_TTL_MS };
-
-  const mailOptions = {
-    from: process.env.SMTP_USER || '"MeetX Team" <noreply@meetx.com>',
-    to: email,
-    subject: 'MeetX Email Verification OTP Code',
-    text: `Your verification OTP code for MeetX is: ${otp}. This code is valid for 10 minutes.`,
-    html: `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
-        <h2 style="color: #8b5cf6; text-align: center;">Verify Your MeetX Account</h2>
-        <p>Thank you for signing up for MeetX. Please use the following One-Time Password (OTP) to complete your registration:</p>
-        <div style="text-align: center; margin: 30px 0;">
-          <span style="font-size: 32px; font-weight: bold; letter-spacing: 4px; padding: 10px 20px; background-color: #f3f4f6; border-radius: 4px; border: 1px solid #e5e7eb; color: #1e1b4b;">${otp}</span>
-        </div>
-        <p>This code is valid for 10 minutes. If you did not request this verification, please ignore this email.</p>
-        <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 35px 0 20px;" />
-        <p style="font-size: 11px; color: #9ca3af; text-align: center;">&copy; 2026 MeetX Inc. All rights reserved.</p>
-      </div>
-    `
-  };
-
-  const result = await sendMail({
-    to: email,
-    subject: mailOptions.subject,
-    text: mailOptions.text,
-    html: mailOptions.html,
-    transporter: mailTransporter
-  });
-
-  if (result.delivered) {
-    console.log(`[Mail] OTP sent to ${email} via ${result.provider}`);
-    return res.json({ message: 'OTP sent successfully to your email!', delivered: true });
-  }
-
-  // No email provider worked (none configured, or the host blocks it).
-  // Demo mode: return the code so sign-up still works, and say so clearly.
-  if (result.errors.length) console.error('[Mail] Could not send OTP email:', result.errors.join(' | '));
-  console.warn(`[Mail] Demo mode: returning OTP for ${email} in the response. Set BREVO_API_KEY to email it instead.`);
-  return res.json({ message: 'Email is not set up on this server yet, so here is your code.', delivered: false, demoOtp: otp });
-});
-
-const validatePassword = (password) => {
-  if (password.length < 8) return false;
-  const hasLetter = /[a-zA-Z]/.test(password);
-  const hasNumber = /[0-9]/.test(password);
-  return hasLetter && hasNumber;
-};
-
-app.post('/api/auth/register-otp', async (req, res) => {
-  try {
-    const { name, email, password, otp } = req.body;
-    if (!name || !email || !password || !otp) {
-      return res.status(400).json({ error: 'All fields are required' });
-    }
-    if (!validatePassword(password)) {
-      return res.status(400).json({ error: 'Password must be at least 8 characters long and contain both letters and numbers' });
-    }
-    if (users.find(u => u.email === email)) {
-      return res.status(400).json({ error: 'User already exists' });
-    }
-    const stored = otps[email];
-    if (!stored || stored.expiresAt < Date.now() || stored.code !== String(otp).trim()) {
-      return res.status(400).json({ error: 'Invalid or expired OTP code' });
-    }
-
-    // Success - delete OTP
-    delete otps[email];
-
-    const hashedPassword = await bcrypt.hash(password, 10);
-    const newUser = {
-      id: 'u_' + Math.random().toString(36).substr(2, 9),
-      name,
-      email,
-      password: hashedPassword,
-      company: '',
-      timezone: 'GMT+5:30',
-      theme: 'dark'
-    };
-    users.push(newUser);
-    saveUsers(users);
-    const token = jwt.sign({ userId: newUser.id }, JWT_SECRET);
-    res.json({ token, user: { id: newUser.id, name, email } });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/api/auth/register', async (req, res) => {
-  if (OTP_ENABLED) {
-    return res.status(403).json({ error: 'Email verification is required. Please sign up with the OTP code.' });
-  }
-  try {
-    const { name, email, password } = req.body;
-    if (!name || !email || !password) {
-      return res.status(400).json({ error: 'All fields are required' });
-    }
-    if (!validatePassword(password)) {
-      return res.status(400).json({ error: 'Password must be at least 8 characters long and contain both letters and numbers' });
-    }
-    if (users.find(u => u.email === email)) {
-      return res.status(400).json({ error: 'User already exists' });
-    }
-    const hashedPassword = await bcrypt.hash(password, 10);
-    const newUser = {
-      id: 'u_' + Math.random().toString(36).substr(2, 9),
-      name,
-      email,
-      password: hashedPassword,
-      company: '',
-      timezone: 'GMT+5:30',
-      theme: 'dark'
-    };
-    users.push(newUser);
-    saveUsers(users);
-    const token = jwt.sign({ userId: newUser.id }, JWT_SECRET);
-    res.json({ token, user: { id: newUser.id, name, email } });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/api/auth/login', async (req, res) => {
-  try {
-    const { email, password } = req.body;
-    const user = users.find(u => u.email === email);
-    if (!user) {
-      return res.status(400).json({ error: 'Invalid credentials' });
-    }
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
-      return res.status(400).json({ error: 'Invalid credentials' });
-    }
-    const token = jwt.sign({ userId: user.id }, JWT_SECRET);
-    res.json({ token, user: { id: user.id, name: user.name, email: user.email, company: user.company, theme: user.theme } });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
+app.use('/api/auth', authRouter);
 
 // Meeting endpoints
 app.post('/api/meetings/create', (req, res) => {
