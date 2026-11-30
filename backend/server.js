@@ -438,6 +438,17 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Camera / mic on-off state, so others can show an avatar or muted icon
+  socket.on('media-state', ({ camOn, micOn } = {}) => {
+    if (socket.roomId) {
+      socket.to(socket.roomId).emit('media-state', {
+        socketId: socket.id,
+        camOn: camOn !== false,
+        micOn: micOn !== false
+      });
+    }
+  });
+
   // Hand raise status
   socket.on('toggle-hand', (isRaised) => {
     if (socket.roomId) {
