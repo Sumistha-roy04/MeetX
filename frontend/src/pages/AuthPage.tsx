@@ -8,11 +8,13 @@ interface AuthPageProps {
   setUser: (user: UserSession | null) => void;
   notify: (text: string, type?: 'info' | 'success' | 'warn') => void;
   theme: 'dark' | 'light';
+  // Set when someone opened a meeting link and must sign in first.
+  pendingRoom?: string | null;
 }
 
 const API_BASE = BACKEND_URL;
 
-export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPageProps) {
+export default function AuthPage({ navigateTo, setUser, notify, theme, pendingRoom }: AuthPageProps) {
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -234,19 +236,7 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
         notify(data.error || 'Invalid credentials', 'warn');
       }
     } catch (err) {
-      // Fallback local mock user session
-      notify('Connecting in local demo mode...', 'info');
-      const mockUser = {
-        id: 'u1',
-        name: 'Jane Doe',
-        email,
-        company: 'MeetX Local Demo',
-        theme: 'dark'
-      };
-      localStorage.setItem('meetx_token', 'mock_token');
-      localStorage.setItem('meetx_user', JSON.stringify(mockUser));
-      setUser(mockUser);
-      navigateTo('dashboard');
+      notify('Could not reach the server. It may be waking up, so please try again in a minute.', 'warn');
     } finally {
       setLoading(false);
     }
@@ -274,6 +264,11 @@ export default function AuthPage({ navigateTo, setUser, notify, theme }: AuthPag
           <h2 className={`mt-6 text-3xl font-extrabold tracking-tight ${theme === 'dark' ? 'text-white' : 'text-slate-900'}`}>
             {isLogin ? 'Sign in to MeetX' : showOtp ? 'Verify OTP Code' : 'Create your account'}
           </h2>
+          {pendingRoom && (
+            <div className={`mt-4 rounded-xl border px-4 py-3 text-sm ${theme === 'dark' ? 'border-blue-500/30 bg-blue-500/10 text-blue-200' : 'border-blue-200 bg-blue-50 text-blue-800'}`}>
+              Sign in or create an account to join meeting <span className="font-bold tracking-wide">{pendingRoom}</span>. You'll go straight into the meeting after.
+            </div>
+          )}
           <p className={`mt-2 text-sm ${theme === 'dark' ? 'text-slate-400' : 'text-slate-500'}`}>
             {isLogin ? "Don't have an account?" : 'Already have an account?'}
             <button
