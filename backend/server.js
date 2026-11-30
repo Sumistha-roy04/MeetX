@@ -129,6 +129,12 @@ const meetings = [];
 const activeRooms = {}; // roomId -> Set of socketIds
 const otps = {}; // email -> { code, expiresAt }
 const OTP_TTL_MS = 10 * 60 * 1000;
+// Email OTP verification on sign-up. Off by default while testing; set OTP_ENABLED=true to require it.
+const OTP_ENABLED = process.env.OTP_ENABLED === 'true';
+
+app.get('/api/auth/config', (req, res) => {
+  res.json({ otpEnabled: OTP_ENABLED });
+});
 
 // Authentication endpoints
 app.post('/api/auth/send-otp', async (req, res) => {
@@ -225,6 +231,9 @@ app.post('/api/auth/register-otp', async (req, res) => {
 });
 
 app.post('/api/auth/register', async (req, res) => {
+  if (OTP_ENABLED) {
+    return res.status(403).json({ error: 'Email verification is required. Please sign up with the OTP code.' });
+  }
   try {
     const { name, email, password } = req.body;
     if (!name || !email || !password) {
