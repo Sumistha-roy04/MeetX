@@ -297,7 +297,7 @@ export default function App() {
       )}
 
       {/* Floating Chat Trigger Button with Bot Logo */}
-      {!isChatOpen && (
+      {!isChatOpen && currentPage !== 'meeting' && (
         <button
           onClick={() => setIsChatOpen(true)}
           className="fixed bottom-6 right-6 w-16 h-16 rounded-full bg-transparent flex items-center justify-center z-50 transition-all hover:scale-110 active:scale-95 shadow-xl"
@@ -338,7 +338,7 @@ export default function App() {
       )}
 
       {/* Global Bot Chatbot */}
-      <SupportChatbot isOpen={isChatOpen} onClose={() => setIsChatOpen(false)} theme={theme} />
+      {currentPage !== 'meeting' && <SupportChatbot isOpen={isChatOpen} onClose={() => setIsChatOpen(false)} theme={theme} />}
     </div>
   );
 }
