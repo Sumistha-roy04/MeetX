@@ -1,79 +1,120 @@
 <div align="center">
 
+<img src="docs/screenshots/landing.png" alt="MeetX landing page" width="100%" />
+
 # MeetX
 
-**Real-time video conferencing in the browser: WebRTC calls, in-call chat and a shared whiteboard.**
+**Video meetings in the browser. Share a link, sign in, and you're face to face in HD, with chat, a shared whiteboard and live captions.**
+
+[![Live demo](https://img.shields.io/badge/Live_demo-meetx--frontend.onrender.com-6366f1?style=for-the-badge&logo=render&logoColor=white)](https://meetx-frontend.onrender.com)
 
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=000)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?logo=nodedotjs&logoColor=white)
 ![Socket.IO](https://img.shields.io/badge/Socket.IO-4-010101?logo=socketdotio&logoColor=white)
-![WebRTC](https://img.shields.io/badge/WebRTC-peer--to--peer-333333?logo=webrtc&logoColor=white)
+![WebRTC](https://img.shields.io/badge/WebRTC-TURN_relay-333333?logo=webrtc&logoColor=white)
+![MongoDB](https://img.shields.io/badge/MongoDB-Atlas-47A248?logo=mongodb&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3-06B6D4?logo=tailwindcss&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-compose-2496ED?logo=docker&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-
-### [Live demo: meetx-frontend.onrender.com](https://meetx-frontend.onrender.com)
 
 <sub>Hosted on Render's free tier, so the first load can take up to a minute while the server wakes up.</sub>
 
 </div>
 
-<!-- Add a screenshot or GIF of a call here, for example: ![MeetX meeting room](docs/screenshot-meeting.png) -->
+## Demo
+
+<div align="center">
+  <img src="docs/demo.gif" alt="Starting a meeting, three people joining, chat, whiteboard and pinning a speaker" width="100%" />
+  <br />
+  <sub>Start a meeting from the dashboard, two people join from the link, then chat, whiteboard and pin. <a href="docs/demo.mp4">Watch as MP4</a>.</sub>
+</div>
 
 ## Table of contents
 
-- [About](#about)
 - [Features](#features)
+- [Screenshots](#screenshots)
 - [Tech stack](#tech-stack)
-- [How it works](#how-it-works)
+- [Architecture](#architecture)
 - [Getting started](#getting-started)
 - [Environment variables](#environment-variables)
+- [Testing](#testing)
 - [Project structure](#project-structure)
 - [Deployment](#deployment)
 - [Roadmap](#roadmap)
 - [License](#license)
 
-## About
-
-MeetX is a full-stack video meeting app. Users sign up with email OTP, create or join a room, and talk face to face over peer-to-peer WebRTC. During the call they can chat, react, raise a hand and sketch together on a synchronized whiteboard. A Node.js and Socket.IO server handles sign-in, rooms and WebRTC signaling.
-
 ## Features
 
 | Area | What you get |
 |---|---|
-| Accounts | Email OTP sign-up, password login, JWT sessions, profile page |
-| Before the call | Waiting room to preview camera and mic, participant count, audio and video check |
-| In the call | Peer-to-peer HD video, screen sharing, mute and camera controls, copy meeting link, mobile-friendly control bar |
-| Collaboration | Real-time whiteboard with shapes and PNG export, in-call chat with search and pinned messages, emoji reactions, raise hand |
-| Captions and notes | Live speech captions shared with the room, meeting assistant panel for notes and action items |
-| Dashboard | Personal room, meeting history and scheduled sessions |
-| Extras | Landing, pricing, help, privacy, security and terms pages, admin overview, dark and light theme |
+| **Video calls** | HD peer-to-peer video (720p, 30 fps) with echo cancellation and a bitrate cap for smooth calls. A TURN relay keeps people connected across mobile data, office Wi‑Fi and strict firewalls. The connection restarts on its own if the network drops |
+| **Layout** | The grid adapts to the number of people. Pin a speaker (double-click) to make them big, or open any tile in full screen |
+| **In the call** | Screen sharing, mute and camera controls, live call timer, People panel with mic/camera/hand state, keyboard shortcuts (Ctrl+D mic, Ctrl+E camera) |
+| **Collaboration** | Real-time chat with search, a shared whiteboard (pen, shapes, undo, PNG export), live captions, emoji reactions and raise hand |
+| **Join by link** | Every meeting has a shareable link. Signed-out people are asked to sign in first, then go straight into the meeting |
+| **Accounts** | Sign in with Google (ID token verified on the server) or email and password. JWT sessions expire after 7 days. Rate limiting on auth routes. Optional email OTP on sign-up |
+| **Dashboard** | Quick actions to start, join or schedule a link for later, plus recent meetings with rejoin and copy link |
+| **Everywhere** | Responsive down to phones, with dark and light themes |
+
+## Screenshots
+
+| Dashboard | Meeting room |
+|---|---|
+| <img src="docs/screenshots/dashboard.png" alt="Dashboard with quick actions and recent meetings" /> | <img src="docs/screenshots/meeting.png" alt="Meeting with three people" /> |
+| **People panel** | **In-call chat** |
+| <img src="docs/screenshots/people-panel.png" alt="People panel listing everyone in the call" /> | <img src="docs/screenshots/chat.png" alt="In-call chat" /> |
+| **Shared whiteboard** | **Sign in to join a meeting link** |
+| <img src="docs/screenshots/whiteboard.png" alt="Shared whiteboard" /> | <img src="docs/screenshots/sign-in.png" alt="Sign-in page with the meeting you are joining" /> |
+
+<details>
+<summary><b>Mobile</b></summary>
+<br />
+<p align="center">
+  <img src="docs/screenshots/mobile-dashboard.png" alt="Dashboard on a phone" width="300" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/mobile-meeting.png" alt="Meeting on a phone" width="300" />
+</p>
+</details>
 
 ## Tech stack
 
 | Layer | Tools |
 |---|---|
-| Frontend | React 18, TypeScript, Vite, Tailwind CSS |
-| Realtime | WebRTC (media), Socket.IO (signaling, chat, whiteboard, reactions) |
-| Backend | Node.js, Express, JSON Web Tokens, bcrypt, Nodemailer |
-| Tooling | Docker and Docker Compose, concurrently |
+| Frontend | React 18, TypeScript, Vite, Tailwind CSS, lucide-react |
+| Realtime | WebRTC (audio and video), Socket.IO (signaling, chat, whiteboard, reactions, captions) |
+| Backend | Node.js, Express, Socket.IO, JSON Web Tokens, bcrypt, express-rate-limit |
+| Auth | Google Identity Services + google-auth-library, email and password, optional OTP via Brevo or Resend |
+| Data | MongoDB Atlas (JSON file fallback for local development) |
+| Networking | STUN + TURN relay (Metered or any TURN server), credentials served by the backend |
+| Testing and tooling | node:test, Docker Compose |
+| Hosting | Render (static site + web service) |
 
-## How it works
+## Architecture
 
 ```mermaid
 flowchart LR
-    A[Browser A<br/>React app] -- "join-room, offer/answer,<br/>ICE candidates" --> S[(Node.js + Socket.IO<br/>signaling server)]
-    B[Browser B<br/>React app] -- "join-room, offer/answer,<br/>ICE candidates" --> S
-    A <== "audio and video<br/>(peer-to-peer WebRTC)" ==> B
-    S -- "chat, whiteboard strokes,<br/>reactions, captions" --> A
-    S -- "chat, whiteboard strokes,<br/>reactions, captions" --> B
-    A -- "REST: sign up, login, meetings" --> S
+    subgraph Browsers
+      A[Participant A<br/>React app]
+      B[Participant B<br/>React app]
+    end
+    S[(Node.js API<br/>Express + Socket.IO)]
+    DB[(MongoDB Atlas)]
+    G[Google Identity]
+    T[TURN relay]
+
+    A -- "REST: sign in, /api/ice-servers" --> S
+    A -- "Socket.IO: join-room, offer/answer,<br/>ICE, chat, whiteboard, reactions" --> S
+    B -- "Socket.IO" --> S
+    S --> DB
+    S -- "verify ID token" --> G
+    A <== "audio + video (peer-to-peer)" ==> B
+    A -. "when a direct path is blocked" .-> T -.-> B
 ```
 
-1. Each browser opens a Socket.IO connection and emits `join-room`.
-2. The server tells newcomers who is already in the room, and relays WebRTC offers, answers and ICE candidates (`sending-signal`, `returning-signal`, `ice-candidate`).
-3. Once peers connect, audio and video flow directly between browsers. Only lightweight events like chat messages, whiteboard strokes and reactions go through the server.
+1. **Sign in.** Email and password, or Google. For Google, the backend verifies the ID token before creating a session, then returns a JWT that expires in 7 days.
+2. **Join.** The browser asks the backend for ICE servers (STUN + TURN, so TURN credentials never live in the frontend), opens a Socket.IO connection and emits `join-room`.
+3. **Connect.** The server tells newcomers who is in the room and relays WebRTC offers, answers and ICE candidates. Audio and video then flow directly between browsers, or through the TURN relay when a firewall blocks a direct path.
+4. **Collaborate.** Chat messages, whiteboard strokes, reactions, captions and mic/camera state go through Socket.IO to everyone in the room.
 
 ## Getting started
 
@@ -88,18 +129,18 @@ flowchart LR
 git clone https://github.com/Sumistha-roy04/MeetX.git
 cd MeetX
 
-# install backend and frontend dependencies
+# install root, backend and frontend dependencies
 npm install
 npm run install-all
 
-# set up backend environment variables
+# backend settings (works as-is for local use)
 cp backend/.env.example backend/.env
 
 # start backend (port 5000) and frontend (port 3000) together
 npm run dev
 ```
 
-Open http://localhost:3000. To try a call on one machine, open the meeting link in two browser windows.
+Open http://localhost:3000, create an account and start a meeting. To try a call on one machine, open the meeting link in a second browser window (or a private window) and sign in as another user.
 
 ### Run with Docker
 
@@ -107,68 +148,77 @@ Open http://localhost:3000. To try a call on one machine, open the meeting link 
 docker-compose up --build
 ```
 
-- Frontend: http://localhost:3000
-- Backend: http://localhost:5000
+Frontend: http://localhost:3000. Backend: http://localhost:5000.
 
 ## Environment variables
 
-Create `backend/.env` from [`backend/.env.example`](backend/.env.example).
+Create `backend/.env` from [`backend/.env.example`](backend/.env.example). Everything is optional for local development.
 
-| Variable | Required | Description |
+| Variable | Needed in production | Description |
 |---|---|---|
-| `PORT` | No | Backend port, defaults to 5000 |
-| `JWT_SECRET` | Yes in production | Secret used to sign login tokens |
-| `MONGODB_URI` | Yes in production | MongoDB connection string. Without it, accounts are kept in a local JSON file |
-| `GOOGLE_CLIENT_ID` | No | Enables **Sign in with Google** (OAuth Web client ID; add your site to its authorized JavaScript origins) |
-| `OTP_ENABLED` | No | `true` requires an emailed OTP code on sign-up. Default `false`: people sign up directly |
-| `BREVO_API_KEY`, `BREVO_SENDER` | Recommended | Sends sign-up OTP emails over HTTP (works on Render free, which blocks SMTP). Without any email provider the app runs in demo mode and shows the code on screen |
-| `SMTP_HOST`, `SMTP_PORT` | No | Mail server for OTP emails |
-| `SMTP_USER`, `SMTP_PASS` | No | Mail account. If empty, a free Ethereal test inbox is used and OTP emails are logged in the console |
-| `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` | Yes in production | TURN relay (for example from Metered) so people on different networks can see each other. Comma-separated URLs |
-| `METERED_APP`, `METERED_API_KEY` | No | Alternative to the three above: fetch TURN credentials from a Metered app |
+| `JWT_SECRET` | Yes | Secret used to sign session tokens |
+| `MONGODB_URI` | Yes | MongoDB connection string. Without it, accounts are kept in a local JSON file |
+| `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` | Yes | TURN relay so people on different networks can see each other. Comma-separated URLs |
+| `METERED_APP`, `METERED_API_KEY` | | Alternative to the three above: fetch TURN credentials from a Metered app |
+| `GOOGLE_CLIENT_ID` | | Turns on **Sign in with Google** (OAuth Web client ID; add your site to its authorized JavaScript origins) |
+| `OTP_ENABLED` | | `true` requires an emailed code on sign-up. Default `false` |
+| `BREVO_API_KEY`, `BREVO_SENDER` | | Sends OTP emails over HTTP (works on hosts that block SMTP) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | | SMTP fallback for OTP emails |
+| `PORT` | | Backend port, default 5000 |
 
-Frontend: set `VITE_BACKEND_URL` at build time if your backend is not the default Render URL.
+Frontend: set `VITE_BACKEND_URL` at build time if your backend isn't the default Render URL, and `VITE_PUBLIC_URL` to control the domain used in meeting links.
+
+## Testing
+
+```bash
+cd backend && npm test
+```
+
+The backend suite (node:test) covers the auth routes (sign-up, login, Google sign-in, OTP rules, expiring sessions), TURN and ICE server configuration and the email fallback chain.
 
 ## Project structure
 
 ```
 MeetX/
 ├── backend/
-│   ├── server.js            # Express API, auth, Socket.IO signaling
-│   ├── .env.example
-│   └── Dockerfile
+│   ├── server.js         # Express app, Socket.IO signaling, ICE server route
+│   ├── auth.js           # sign-up, login, Google sign-in, OTP, /me
+│   ├── userStore.js      # MongoDB store with a JSON-file fallback
+│   ├── iceServers.js     # STUN + TURN config from env or Metered
+│   ├── mailer.js         # Brevo -> Resend -> SMTP email with timeouts
+│   └── test/             # node:test suites
 ├── frontend/
-│   ├── src/
-│   │   ├── pages/           # Landing, Auth, Dashboard, MeetingRoom, Profile, ...
-│   │   ├── components/      # Whiteboard, ChatPanel, AIPanel, SupportChatbot
-│   │   ├── App.tsx
-│   │   └── main.tsx
-│   └── Dockerfile
+│   └── src/
+│       ├── pages/        # Landing, Auth, Dashboard, MeetingRoom, Profile, Help, ...
+│       ├── components/   # ChatPanel, Whiteboard, SupportChatbot
+│       ├── lib/          # config, meeting codes and recents, clipboard
+│       └── App.tsx       # routing, session check, sign-in before joining
+├── docs/                 # screenshots and demo recording
 ├── docker-compose.yml
-├── deployment_guide.md
-└── package.json             # root scripts to run both apps
+└── deployment_guide.md
 ```
 
 ## Deployment
 
-The live demo runs on [Render](https://render.com): the frontend at [meetx-frontend.onrender.com](https://meetx-frontend.onrender.com) and the backend as a separate web service.
+The live demo runs on [Render](https://render.com).
 
-- **Frontend:** build with `npm run build --prefix frontend` and host the `frontend/dist` folder on any static host (Render Static Site, Vercel, Netlify). Add a rewrite from `/*` to `/index.html` so meeting links like `/room/abc-defg-hij` open the app.
-- **Backend:** run `backend/server.js` on a host that supports long-running Node.js processes and WebSockets, such as Render, Railway or a VPS. Set `JWT_SECRET` and the TURN variables there. Check `/api/ice-servers` returns `"turn": true`.
+- **Frontend (Static Site):** build the `frontend` folder with `npm install && npm run build` and publish `frontend/dist`. Add a rewrite from `/*` to `/index.html` so meeting links open the app.
+- **Backend (Web Service):** run `backend/server.js` (the repo includes a Dockerfile). Set `JWT_SECRET`, `MONGODB_URI`, the TURN variables and `GOOGLE_CLIENT_ID`. Check that `/api/ice-servers` returns `"turn": true`.
 
-See [deployment_guide.md](deployment_guide.md) for a full walkthrough, including a VPS setup with Nginx and PM2.
+See [deployment_guide.md](deployment_guide.md) for a VPS setup with Nginx and PM2.
 
 ## Roadmap
 
-- [ ] Move users and meetings from a JSON file to a database (MongoDB or PostgreSQL)
-- [ ] Own TURN server configured through environment variables
-- [ ] Real AI meeting summaries from captions
-- [ ] Automated build checks with GitHub Actions
+- [ ] Host controls: admit from a waiting room, mute or remove participants
+- [ ] Meeting recording
+- [ ] Background blur
+- [ ] Playwright end-to-end tests for multi-user calls
+- [ ] CI with GitHub Actions
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
+[MIT](LICENSE)
 
 ---
 
-Built by [Sumistha Roy](https://github.com/Sumistha-roy04).
+<div align="center">Built by <a href="https://github.com/Sumistha-roy04">Sumistha Roy</a></div>
