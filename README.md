@@ -22,7 +22,7 @@
 
 </div>
 
-## Demo
+## 🎬 Demo
 
 <div align="center">
   <img src="docs/demo.gif" alt="Starting a meeting, three people joining, chat, whiteboard and pinning a speaker" width="100%" />
@@ -30,21 +30,23 @@
   <sub>Start a meeting from the dashboard, two people join from the link, then chat, whiteboard and pin. <a href="docs/demo.mp4">Watch as MP4</a>.</sub>
 </div>
 
-## Table of contents
+## 📑 Table of contents
 
-- [Features](#features)
-- [Screenshots](#screenshots)
-- [Tech stack](#tech-stack)
-- [Architecture](#architecture)
-- [Getting started](#getting-started)
-- [Environment variables](#environment-variables)
-- [Testing](#testing)
-- [Project structure](#project-structure)
-- [Deployment](#deployment)
-- [Roadmap](#roadmap)
-- [License](#license)
+- [Features](#-features)
+- [Screenshots](#-screenshots)
+- [Tech stack](#️-tech-stack)
+- [Architecture](#️-architecture)
+- [Getting started](#-getting-started)
+- [Environment variables](#-environment-variables)
+- [API reference](#-api-reference)
+- [Testing](#-testing)
+- [Project structure](#-project-structure)
+- [Deployment](#️-deployment)
+- [Roadmap](#️-roadmap)
+- [Contributing](#-contributing)
+- [License](#-license)
 
-## Features
+## ✨ Features
 
 | Area | What you get |
 |---|---|
@@ -57,7 +59,7 @@
 | **Dashboard** | Quick actions to start, join or schedule a link for later, plus recent meetings with rejoin and copy link |
 | **Everywhere** | Responsive down to phones, with dark and light themes |
 
-## Screenshots
+## 📸 Screenshots
 
 | Dashboard | Meeting room |
 |---|---|
@@ -77,7 +79,7 @@
 </p>
 </details>
 
-## Tech stack
+## 🛠️ Tech stack
 
 | Layer | Tools |
 |---|---|
@@ -90,7 +92,7 @@
 | Testing and tooling | node:test, GitHub Actions CI, Docker Compose |
 | Hosting | Render (static site + web service) |
 
-## Architecture
+## 🏗️ Architecture
 
 ```mermaid
 flowchart LR
@@ -117,7 +119,7 @@ flowchart LR
 3. **Connect.** The server tells newcomers who is in the room and relays WebRTC offers, answers and ICE candidates. Audio and video then flow directly between browsers, or through the TURN relay when a firewall blocks a direct path.
 4. **Collaborate.** Chat messages, whiteboard strokes, reactions, captions and mic/camera state go through Socket.IO to everyone in the room.
 
-## Getting started
+## 🚀 Getting started
 
 ### Prerequisites
 
@@ -151,7 +153,7 @@ docker-compose up --build
 
 Frontend: http://localhost:3000. Backend: http://localhost:5000.
 
-## Environment variables
+## 🔐 Environment variables
 
 Create `backend/.env` from [`backend/.env.example`](backend/.env.example). Everything is optional for local development.
 
@@ -169,7 +171,37 @@ Create `backend/.env` from [`backend/.env.example`](backend/.env.example). Every
 
 Frontend: set `VITE_BACKEND_URL` at build time if your backend isn't the default Render URL, and `VITE_PUBLIC_URL` to control the domain used in meeting links.
 
-## Testing
+## 🔌 API reference
+
+### REST
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/auth/config` | Public sign-in settings: whether OTP is on, and the Google client ID |
+| `POST` | `/api/auth/register` | Create an account with name, email and password (when OTP is off) |
+| `POST` | `/api/auth/send-otp` | Email a 6-digit sign-up code (when OTP is on) |
+| `POST` | `/api/auth/register-otp` | Create an account with the emailed code (5 attempts) |
+| `POST` | `/api/auth/login` | Email and password sign-in. Returns a JWT |
+| `POST` | `/api/auth/google` | Sign in with a Google ID token, verified on the server. Creates or links the account |
+| `GET` | `/api/auth/me` | Current user from the `Authorization: Bearer <token>` header |
+| `GET` | `/api/ice-servers` | STUN and TURN servers for WebRTC, with `turn: true` when a relay is configured |
+
+Auth routes are rate limited to 30 requests per 15 minutes per IP.
+
+### Socket.IO events
+
+| Event | Direction | Purpose |
+|---|---|---|
+| `join-room` → `all-users`, `user-joined` | client → server → room | Join a meeting. The newcomer gets the list of people already there |
+| `sending-signal` → `user-joined`, `returning-signal` → `receiving-returned-signal`, `ice-candidate` | peer ↔ peer via server | Relay WebRTC offers, answers and ICE candidates |
+| `media-state` | client → room | Share mic and camera on/off so every tile shows the right icon |
+| `send-message` → `receive-message` | client → room | In-call chat |
+| `draw`, `clear-board` | client → room | Whiteboard strokes and clearing |
+| `send-reaction` → `receive-reaction`, `toggle-hand` → `user-hand-toggled` | client → room | Emoji reactions and raise hand |
+| `speech-caption` | client → room | Live captions |
+| `disconnect` → `user-disconnected` | server → room | Remove the person's tile when they leave |
+
+## 🧪 Testing
 
 ```bash
 cd backend && npm test
@@ -177,7 +209,7 @@ cd backend && npm test
 
 GitHub Actions runs these tests and a full frontend type check and build on every push and pull request. The backend suite (node:test) covers the auth routes (sign-up, login, Google sign-in, OTP rules, expiring sessions), TURN and ICE server configuration and the email fallback chain.
 
-## Project structure
+## 📁 Project structure
 
 ```
 MeetX/
@@ -199,7 +231,7 @@ MeetX/
 └── deployment_guide.md
 ```
 
-## Deployment
+## ☁️ Deployment
 
 The live demo runs on [Render](https://render.com).
 
@@ -208,17 +240,44 @@ The live demo runs on [Render](https://render.com).
 
 See [deployment_guide.md](deployment_guide.md) for a VPS setup with Nginx and PM2.
 
-## Roadmap
+## 🗺️ Roadmap
 
-- [ ] Host controls: admit from a waiting room, mute or remove participants
-- [ ] Meeting recording
-- [ ] Background blur
-- [ ] Playwright end-to-end tests for multi-user calls
+**Done**
+- ✅ Peer-to-peer HD video with a TURN relay for calls across networks
+- ✅ Adaptive grid, pinning, full screen, People panel, call timer, keyboard shortcuts
+- ✅ Chat, shared whiteboard, live captions, reactions, raise hand, screen sharing
+- ✅ Google sign-in, JWT sessions with expiry, rate limiting, optional email OTP
+- ✅ MongoDB Atlas storage
+- ✅ Join by link with sign-in first
+- ✅ Dashboard with recent meetings
+- ✅ CI with GitHub Actions
 
-## License
+**Planned**
+- 🔲 Host controls: admit from a waiting room, mute or remove participants
+- 🔲 Meeting recording
+- 🔲 Background blur
+- 🔲 Playwright end-to-end tests for multi-user calls
+
+## 🤝 Contributing
+
+1. Fork the repository
+2. Create a branch: `git checkout -b feature/your-feature`
+3. Run the checks: `cd backend && npm test`, then `cd ../frontend && npm run build`
+4. Commit your changes and push the branch
+5. Open a pull request
+
+Found a bug or have an idea? [Open an issue](https://github.com/Sumistha-roy04/MeetX/issues).
+
+## 📄 License
 
 [MIT](LICENSE)
 
 ---
 
-<div align="center">Built by <a href="https://github.com/Sumistha-roy04">Sumistha Roy</a></div>
+<div align="center">
+
+Built by <a href="https://github.com/Sumistha-roy04">Sumistha Roy</a>
+
+⭐ Star this repo if you found it useful!
+
+</div>
