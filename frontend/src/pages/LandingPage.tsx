@@ -61,7 +61,7 @@ export default function LandingPage({ navigateTo, notify, theme, user }: Landing
       notify('Please enter a meeting code or link', 'warn');
       return;
     }
-    // Opening a meeting works for guests too: the meeting room asks for a name.
+    // Signed-out people are sent to sign in first, then straight into the meeting.
     navigateTo('meeting', code);
   };
 
@@ -172,7 +172,7 @@ export default function LandingPage({ navigateTo, notify, theme, user }: Landing
           </div>
 
           <ul className={`flex flex-wrap gap-x-5 gap-y-2 text-xs font-medium ${muted}`}>
-            {['Works in Chrome, Edge, Firefox and Safari', 'Join from a link, no account needed', 'Sign in with Google'].map(t => (
+            {['Works in Chrome, Edge, Firefox and Safari', 'Open a meeting link to join', 'Sign in with Google'].map(t => (
               <li key={t} className="flex items-center gap-1.5"><Check className="w-3.5 h-3.5 text-emerald-400" />{t}</li>
             ))}
           </ul>

@@ -31,6 +31,11 @@ export default function App() {
   const [user, setUser] = useState<UserSession | null>(null);
   const [activeMeetingCode, setActiveMeetingCode] = useState<string | null>(null);
   const [isGuest, setIsGuest] = useState(false);
+  // A meeting someone tried to open before signing in. They join it right after they sign in.
+  const [pendingRoom, setPendingRoom] = useState<string | null>(null);
+  const pendingRoomRef = React.useRef<string | null>(null);
+  const setPending = (code: string | null) => { pendingRoomRef.current = code; setPendingRoom(code); };
+  const isSignedIn = () => { try { return !!localStorage.getItem('meetx_token'); } catch { return false; } };
   const [guestName, setGuestName] = useState(() => { try { return localStorage.getItem('meetx_guest_name') || ''; } catch { return ''; } });
   const [notifications, setNotifications] = useState<{ id: string; text: string; type: 'info' | 'success' | 'warn' }[]>([]);
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -93,7 +98,8 @@ export default function App() {
             localStorage.removeItem('meetx_user');
             localStorage.removeItem('meetx_token');
             setUser(null);
-            if (!roomParam) setCurrentPage('auth');
+            if (roomParam) setPending(roomParam);
+            setCurrentPage('auth');
           } else if (res.ok) {
             const data = await res.json();
             setUser(data.user);
@@ -129,15 +135,28 @@ export default function App() {
   const [securityTab, setSecurityTab] = useState<'overview' | 'privacy' | 'encryption' | 'compliance' | 'about'>('overview');
 
   const navigateTo = (page: Page, param?: string) => {
+    // Meetings need an account: send signed-out people to sign in, then into the meeting.
+    if (page === 'meeting' && !isSignedIn()) {
+      const code = param || activeMeetingCode;
+      if (code) setPending(code);
+      page = 'auth';
+      param = undefined;
+    } else if (page === 'dashboard' && pendingRoomRef.current && isSignedIn()) {
+      // Just signed in after opening a meeting link: go to that meeting.
+      param = pendingRoomRef.current;
+      setPending(null);
+      page = 'meeting';
+    } else if (page === 'landing') {
+      setPending(null);
+    }
     if (page === 'meeting' && param) {
       setActiveMeetingCode(param);
       rememberMeeting(param);
     }
     // Keep the meeting link in the address bar so refresh or copy-paste rejoins the same room.
     try {
-      const url = page === 'meeting' && (param || activeMeetingCode)
-        ? `/?room=${encodeURIComponent((param || activeMeetingCode) as string)}`
-        : '/';
+      const room = page === 'meeting' ? (param || activeMeetingCode) : page === 'auth' ? pendingRoomRef.current : null;
+      const url = room ? `/?room=${encodeURIComponent(room)}` : '/';
       if (window.location.pathname + window.location.search !== url) window.history.replaceState(null, '', url);
     } catch { /* ignore */ }
     if (page === 'security') {
@@ -251,7 +270,7 @@ export default function App() {
       {/* Render Current Page */}
       <main className={`${currentPage === 'meeting' ? '' : 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6'}`}>
         {currentPage === 'landing' && <LandingPage navigateTo={navigateTo} notify={notify} theme={theme} user={user} />}
-        {currentPage === 'auth' && <AuthPage navigateTo={navigateTo} setUser={setUser} notify={notify} theme={theme} />}
+        {currentPage === 'auth' && <AuthPage navigateTo={navigateTo} setUser={setUser} notify={notify} theme={theme} pendingRoom={pendingRoom} />}
         {currentPage === 'dashboard' && <Dashboard navigateTo={navigateTo} notify={notify} user={user} theme={theme} />}
         {currentPage === 'profile' && <ProfilePage user={user} setUser={setUser} notify={notify} navigateTo={navigateTo} theme={theme} />}
         {currentPage === 'privacy' && <PrivacyPage navigateTo={navigateTo} theme={theme} />}
