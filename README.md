@@ -52,7 +52,7 @@
 |---|---|
 | **Video calls** | HD peer-to-peer video (720p, 30 fps) with echo cancellation and a bitrate cap for smooth calls. A TURN relay keeps people connected across mobile data, office Wi‑Fi and strict firewalls. The connection restarts on its own if the network drops |
 | **Layout** | The grid adapts to the number of people. Pin a speaker (double-click) to make them big, or open any tile in full screen |
-| **In the call** | Screen sharing, mute and camera controls, live call timer, People panel with mic/camera/hand state, keyboard shortcuts (Ctrl+D mic, Ctrl+E camera) |
+| **In the call** | Screen sharing, mute and camera controls, live call timer, People panel with mic/camera/hand state, keyboard shortcuts (Ctrl+D mic, Ctrl+E camera), Settings to pick the microphone, speaker and camera, automatic switch when a Bluetooth headset connects or disconnects |
 | **Collaboration** | Real-time chat with search, a shared whiteboard (pen, shapes, undo, PNG export), live captions, emoji reactions and raise hand |
 | **Join by link** | Every meeting has a shareable link. Signed-out people are asked to sign in first, then go straight into the meeting |
 | **Accounts** | Sign in with Google (ID token verified on the server) or email and password. JWT sessions expire after 7 days. Rate limiting on auth routes. Optional email OTP on sign-up |

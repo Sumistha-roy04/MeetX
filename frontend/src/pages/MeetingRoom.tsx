@@ -4,11 +4,16 @@ import { Socket, io } from 'socket.io-client';
 import {
   Mic, MicOff, Video as VideoIcon, VideoOff, PhoneOff, MessageSquare,
   Edit, HelpCircle, Monitor, Users, Smile, Hand, Play, RotateCcw, Home, MessageSquareQuote, CheckCircle, ShieldCheck, ArrowLeft,
-  Pin, PinOff, Clipboard, Maximize, Minimize, Clock, X
+  Pin, PinOff, Clipboard, Maximize, Minimize, Clock, X, Settings
 } from 'lucide-react';
 import { copyLink } from '../lib/clipboard';
 import ChatPanel from '../components/ChatPanel';
 import Whiteboard from '../components/Whiteboard';
+import DeviceSettings from '../components/DeviceSettings';
+import {
+  DeviceLists, DevicePrefs, groupDevices, loadDevicePrefs, saveDevicePrefs, resolveDeviceId,
+  needsDeviceSwitch, trackInfo, describeTrack, supportsSpeakerSelection, replaceTrackOnPeers
+} from '../lib/devices';
 import { BACKEND_URL, fetchIceServers, buildMeetingLink } from '../lib/config';
 
 interface MeetingRoomProps {
@@ -21,6 +26,40 @@ interface MeetingRoomProps {
   navigateTo: (page: Page) => void;
   notify: (text: string, type?: 'info' | 'success' | 'warn') => void;
   theme: 'dark' | 'light';
+}
+
+// 720p/30fps with echo cancellation keeps calls sharp without
+// overloading the upload when several people are in the room.
+const VIDEO_CONSTRAINTS: MediaTrackConstraints = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
+const AUDIO_CONSTRAINTS: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+
+const EMPTY_DEVICES: DeviceLists = {
+  mics: [], speakers: [], cameras: [],
+  defaultLabel: { mic: '', speaker: '', camera: '' },
+  defaultMicGroupId: ''
+};
+
+type SinkElement = HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> };
+
+// Plays one person's voice. Kept separate from the video tile so you still
+// hear people who turned their camera off, and so we can pick the speaker.
+function RemoteAudio({ stream, sinkId }: { stream: MediaStream; sinkId: string }) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el || !stream) return;
+    if (el.srcObject !== stream) el.srcObject = stream;
+    el.play().catch(err => console.warn('Remote audio autoplay blocked:', err));
+  }, [stream]);
+
+  useEffect(() => {
+    const el = audioRef.current as SinkElement | null;
+    if (!el?.setSinkId) return;
+    el.setSinkId(sinkId).catch(err => console.warn('Could not switch speaker:', err));
+  }, [sinkId]);
+
+  return <audio ref={audioRef} autoPlay />;
 }
 
 function RemoteVideo({ stream, className }: { stream: MediaStream; className?: string }) {
@@ -51,6 +90,7 @@ function RemoteVideo({ stream, className }: { stream: MediaStream; className?: s
       ref={videoRef}
       autoPlay
       playsInline
+      muted
       className={className}
     />
   );
@@ -104,6 +144,19 @@ export default function MeetingRoom({
   const [reactions, setReactions] = useState<{ id: string; userName: string; reaction: string; style: React.CSSProperties }[]>([]);
 
   const [showTestModal, setShowTestModal] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const showTestModalRef = useRef(false);
+  showTestModalRef.current = showTestModal;
+
+  // Microphone / speaker / camera selection
+  const [devices, setDevices] = useState<DeviceLists>(EMPTY_DEVICES);
+  const devicesRef = useRef<DeviceLists>(EMPTY_DEVICES);
+  const [devicePrefs, setDevicePrefs] = useState<DevicePrefs>(() => loadDevicePrefs());
+  const devicePrefsRef = useRef<DevicePrefs>(devicePrefs);
+  const [, setMediaVersion] = useState(0); // re-render "Now using" after a switch
+  const deviceQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const roomStateRef = useRef<'preview' | 'active' | 'left'>('preview');
+  const speakerSupported = supportsSpeakerSelection();
   const [micVolume, setMicVolume] = useState(0);
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
@@ -125,6 +178,7 @@ export default function MeetingRoom({
 
   // Initialize preview stream on load/rejoin
   useEffect(() => {
+    roomStateRef.current = roomState;
     if (roomState === 'preview') {
       initMedia();
     } else if (roomState === 'left') {
@@ -149,10 +203,11 @@ export default function MeetingRoom({
       // would have no video track and turning the camera on later would never
       // reach the other people in the call.
       let stream: MediaStream | null = null;
-      // 720p/30fps with echo cancellation keeps calls sharp without
-      // overloading the upload when several people are in the room.
-      const video: MediaTrackConstraints = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
-      const audio: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+      // Start on the devices picked in settings, if they are still plugged in.
+      const micId = resolveDeviceId(devicesRef.current.mics, devicePrefsRef.current.mic) || devicePrefsRef.current.mic;
+      const camId = resolveDeviceId(devicesRef.current.cameras, devicePrefsRef.current.camera) || devicePrefsRef.current.camera;
+      const video: MediaTrackConstraints = { ...VIDEO_CONSTRAINTS, ...(camId ? { deviceId: { ideal: camId } } : {}) };
+      const audio: MediaTrackConstraints = { ...AUDIO_CONSTRAINTS, ...(micId ? { deviceId: { ideal: micId } } : {}) };
       const attempts: MediaStreamConstraints[] = [
         { video, audio },
         { video: false, audio },
@@ -169,11 +224,14 @@ export default function MeetingRoom({
       }
       if (!stream) throw lastError;
       stream.getVideoTracks().forEach(track => { track.enabled = camOn; });
-      stream.getAudioTracks().forEach(track => { track.enabled = micOn; });
+      stream.getAudioTracks().forEach(track => { track.enabled = micOn; watchTrack(track); });
+      stream.getVideoTracks().forEach(track => watchTrack(track));
       localStreamRef.current = stream;
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = stream;
       }
+      // Device names are only readable after permission, so list them now.
+      refreshDevices();
       return stream;
     } catch (err) {
       console.warn('Media devices error:', err);
@@ -183,9 +241,195 @@ export default function MeetingRoom({
 
   const stopMedia = () => {
     if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach(track => track.stop());
+      localStreamRef.current.getTracks().forEach(track => {
+        track.onended = null;
+        track.onmute = null;
+        track.stop();
+      });
       localStreamRef.current = null;
     }
+  };
+
+  // ---------------- Device switching (mic / camera / speaker) ----------------
+
+  const hasLeft = () => roomStateRef.current === 'left';
+
+  const refreshDevices = async (): Promise<DeviceLists> => {
+    if (!navigator.mediaDevices?.enumerateDevices) return devicesRef.current;
+    try {
+      const lists = groupDevices(await navigator.mediaDevices.enumerateDevices());
+      devicesRef.current = lists;
+      setDevices(lists);
+      return lists;
+    } catch (err) {
+      console.warn('Could not list media devices:', err);
+      return devicesRef.current;
+    }
+  };
+
+  // Run device switches one at a time; devicechange often fires several times in a row.
+  const queueDeviceTask = (task: () => Promise<unknown>) => {
+    const next = deviceQueueRef.current.then(task, task).catch(err => console.warn('Device switch failed:', err));
+    deviceQueueRef.current = next;
+    return next;
+  };
+
+  // When a Bluetooth headset turns off, its track ends. When it switches
+  // profile, the track can go silent ("muted") for good. Either way, open the
+  // mic or camera again instead of sending nothing.
+  const watchTrack = (track: MediaStreamTrack) => {
+    let muteTimer: number | null = null;
+    track.onended = () => {
+      if (localStreamRef.current?.getTracks().includes(track)) {
+        console.warn(`[Media] ${track.kind} track ended, reopening device`);
+        queueDeviceTask(() => checkDevices(true));
+      }
+    };
+    track.onmute = () => {
+      if (muteTimer) window.clearTimeout(muteTimer);
+      muteTimer = window.setTimeout(() => {
+        if (track.muted && track.readyState === 'live' && localStreamRef.current?.getTracks().includes(track)) {
+          console.warn(`[Media] ${track.kind} track stuck muted, reopening device`);
+          queueDeviceTask(() => switchDevice(track.kind === 'audio' ? 'audio' : 'video', true));
+        }
+      }, 2500);
+    };
+    track.onunmute = () => { if (muteTimer) window.clearTimeout(muteTimer); };
+  };
+
+  // Send a fresh offer to peers that just started sending a kind of media.
+  const renegotiate = (pcs: RTCPeerConnection[]) => {
+    const socket = socketRef.current;
+    if (!socket) return;
+    Object.entries(pcsRef.current).forEach(([peerSocketId, pc]) => {
+      if (!pcs.includes(pc)) return;
+      pc.createOffer()
+        .then(offer => pc.setLocalDescription(offer).then(() => offer))
+        .then(offer => socket.emit('sending-signal', { userToSignal: peerSocketId, signal: offer, callerId: socket.id, callerName: myName }))
+        .catch(err => console.warn('[WebRTC] Renegotiation failed:', err));
+    });
+  };
+
+  // Open the chosen mic or camera and put it on the call without reconnecting.
+  const switchDevice = async (kind: 'audio' | 'video', silent = false) => {
+    if (roomStateRef.current === 'left') return;
+    const lists = devicesRef.current;
+    const prefs = devicePrefsRef.current;
+    const options = kind === 'audio' ? lists.mics : lists.cameras;
+    const deviceId = resolveDeviceId(options, kind === 'audio' ? prefs.mic : prefs.camera);
+    const base = kind === 'audio' ? AUDIO_CONSTRAINTS : VIDEO_CONSTRAINTS;
+    const withDevice: MediaTrackConstraints = { ...base, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) };
+
+    let newStream: MediaStream;
+    try {
+      newStream = await navigator.mediaDevices.getUserMedia({ [kind]: withDevice });
+    } catch (err) {
+      if (!deviceId) throw err;
+      // The chosen device is busy or gone: fall back to the system default.
+      newStream = await navigator.mediaDevices.getUserMedia({ [kind]: base });
+    }
+    const track = kind === 'audio' ? newStream.getAudioTracks()[0] : newStream.getVideoTracks()[0];
+    if (!track) return;
+    if (hasLeft()) { track.stop(); return; }
+    track.enabled = kind === 'audio' ? micOnRef.current : camOnRef.current;
+    watchTrack(track);
+
+    let stream = localStreamRef.current;
+    if (stream) {
+      const old = kind === 'audio' ? stream.getAudioTracks() : stream.getVideoTracks();
+      old.forEach(t => {
+        t.onended = null;
+        t.onmute = null;
+        stream!.removeTrack(t);
+        t.stop();
+      });
+      stream.addTrack(track);
+    } else {
+      stream = newStream;
+      localStreamRef.current = stream;
+    }
+
+    // While presenting, the screen stays on the call; the new camera is used when sharing stops.
+    if (!(kind === 'video' && screenStreamRef.current)) {
+      const needOffer = await replaceTrackOnPeers(Object.values(pcsRef.current), kind, track, stream);
+      renegotiate(needOffer);
+    }
+    if (localVideoRef.current && !screenStreamRef.current && localVideoRef.current.srcObject !== stream) {
+      localVideoRef.current.srcObject = stream;
+    }
+    if (kind === 'audio' && showTestModalRef.current) {
+      stopVolumeAnalysis();
+      startVolumeAnalysis();
+    }
+    setMediaVersion(v => v + 1);
+
+    if (!silent) {
+      const name = describeTrack(trackInfo(track), options, kind === 'audio' ? lists.defaultLabel.mic : lists.defaultLabel.camera);
+      if (name) notify(`${kind === 'audio' ? 'Microphone' : 'Camera'}: ${name}`, 'info');
+    }
+    refreshDevices();
+  };
+
+  // Called when devices are plugged in or out, or a track ends.
+  const checkDevices = async (trackEnded = false) => {
+    if (roomStateRef.current === 'left' || !localStreamRef.current) return;
+    const lists = await refreshDevices();
+    const prefs = devicePrefsRef.current;
+    const stream = localStreamRef.current;
+    if (!stream) return;
+
+    const mic = stream.getAudioTracks()[0];
+    // Only reopen the mic if we had one (no surprise permission prompts).
+    if (mic && lists.mics.length > 0 && needsDeviceSwitch(trackInfo(mic), lists.mics, prefs.mic, lists.defaultMicGroupId)) {
+      await switchDevice('audio');
+    }
+
+    const cam = stream.getVideoTracks()[0];
+    if (cam && lists.cameras.length > 0 && needsDeviceSwitch(trackInfo(cam), lists.cameras, prefs.camera)) {
+      await switchDevice('video', !trackEnded);
+    }
+
+    // The chosen speaker was unplugged: go back to the system speaker.
+    if (prefs.speaker && !lists.speakers.some(s => s.deviceId === prefs.speaker)) {
+      notify('Speaker disconnected. Using the system speaker.', 'info');
+    }
+  };
+
+  useEffect(() => {
+    const md = navigator.mediaDevices;
+    if (!md?.addEventListener) return;
+    let timer: number | null = null;
+    const onChange = () => {
+      if (timer) window.clearTimeout(timer);
+      // Bluetooth devices often appear in steps (speaker first, mic a moment later).
+      timer = window.setTimeout(() => queueDeviceTask(() => checkDevices()), 700);
+    };
+    md.addEventListener('devicechange', onChange);
+    return () => {
+      md.removeEventListener('devicechange', onChange);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, []);
+
+  const changeDevice = (kind: keyof DevicePrefs, deviceId: string) => {
+    const next = { ...devicePrefsRef.current, [kind]: deviceId };
+    devicePrefsRef.current = next;
+    setDevicePrefs(next);
+    saveDevicePrefs(next);
+    if (kind === 'mic') queueDeviceTask(() => switchDevice('audio'));
+    if (kind === 'camera') queueDeviceTask(() => switchDevice('video'));
+  };
+
+  // Speaker actually in use: the chosen one if still plugged in, else system default ('').
+  const speakerId = resolveDeviceId(devices.speakers, devicePrefs.speaker) || '';
+  const currentMic = localStreamRef.current?.getAudioTracks()[0];
+  const currentCam = localStreamRef.current?.getVideoTracks()[0];
+  const devicesInUse = {
+    mic: describeTrack(trackInfo(currentMic), devices.mics, devices.defaultLabel.mic),
+    camera: describeTrack(trackInfo(currentCam), devices.cameras, devices.defaultLabel.camera),
+    speaker: speakerId
+      ? devices.speakers.find(s => s.deviceId === speakerId)?.label || ''
+      : devices.defaultLabel.speaker,
   };
 
   const createPeerConnection = (peerSocketId: string, userName: string, isInitiator: boolean, socket: any) => {
@@ -786,6 +1030,9 @@ export default function MeetingRoom({
     try {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       const ctx = new AudioCtx();
+      // Play the test sound on the chosen speaker where the browser allows it.
+      const sinkCtx = ctx as AudioContext & { setSinkId?: (id: string) => Promise<void> };
+      if (speakerId && sinkCtx.setSinkId) sinkCtx.setSinkId(speakerId).catch(() => {});
       
       const osc1 = ctx.createOscillator();
       const osc2 = ctx.createOscillator();
@@ -1141,6 +1388,12 @@ export default function MeetingRoom({
       {/* ---------------- ACTIVE ROOM / CALL GRID SCREEN ---------------- */}
       {roomState === 'active' && (
         <div className="flex-1 flex overflow-hidden relative">
+          {/* Everyone's voice, always playing even when their camera is off */}
+          <div className="hidden" aria-hidden="true">
+            {peers.map(peer => peer.stream && (
+              <RemoteAudio key={peer.socketId} stream={peer.stream} sinkId={speakerId} />
+            ))}
+          </div>
           {/* Main call grid space */}
           <div className="flex-1 flex flex-col justify-between p-4 relative overflow-hidden">
             {/* Video Container (Grid or Pinned View) */}
@@ -1413,6 +1666,17 @@ export default function MeetingRoom({
                 </button>
 
                 <button
+                  onClick={() => { refreshDevices(); setShowSettings(true); }}
+                  className={`p-3 md:p-3.5 rounded-full md:rounded-2xl border transition-all flex-1 md:flex-none flex justify-center items-center ${
+                    theme === 'dark' ? 'bg-slate-800 hover:bg-slate-700 border-white/5 text-slate-300' : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-655'
+                  }`}
+                  title="Settings: microphone, speaker and camera"
+                  aria-label="Audio and video settings"
+                >
+                  <Settings className="w-5 h-5" />
+                </button>
+
+                <button
                   onClick={handleLeaveCall}
                   className="p-3 md:p-3.5 rounded-full md:rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-bold transition-all flex-1 md:flex-none flex items-center justify-center gap-1.5"
                   title="End Call"
@@ -1602,6 +1866,10 @@ export default function MeetingRoom({
               </div>
             </div>
 
+            <div className="pt-2 border-t border-white/5">
+              <DeviceSettings devices={devices} prefs={devicePrefs} inUse={devicesInUse} speakerSupported={speakerSupported} onChange={changeDevice} theme={theme} />
+            </div>
+
             <button
               onClick={() => {
                 stopVolumeAnalysis();
@@ -1611,6 +1879,36 @@ export default function MeetingRoom({
             >
               Done
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* ---------------- IN-CALL DEVICE SETTINGS ---------------- */}
+      {showSettings && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn" onClick={() => setShowSettings(false)}>
+          <div
+            role="dialog"
+            aria-label="Audio and video settings"
+            onClick={e => e.stopPropagation()}
+            className={`p-6 rounded-3xl border w-full max-w-md text-left space-y-5 shadow-2xl ${
+              theme === 'dark' ? 'bg-slate-900 border-white/10 text-white' : 'bg-white border-slate-200 text-slate-800'
+            }`}
+          >
+            <div className="flex justify-between items-center">
+              <h3 className="text-lg font-bold">Settings</h3>
+              <button onClick={() => setShowSettings(false)} aria-label="Close settings" className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <DeviceSettings devices={devices} prefs={devicePrefs} inUse={devicesInUse} speakerSupported={speakerSupported} onChange={changeDevice} theme={theme} />
+            <div className="flex gap-2">
+              <button onClick={playTestSound} className="flex-1 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 border-purple-500/40 text-purple-400 hover:bg-purple-500/10">
+                <Play className="w-3.5 h-3.5" /> Test speaker
+              </button>
+              <button onClick={() => setShowSettings(false)} className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl">
+                Done
+              </button>
+            </div>
           </div>
         </div>
       )}
